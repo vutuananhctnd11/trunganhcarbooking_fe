@@ -14,6 +14,9 @@ export class DiscountService {
         return apiClient.post('/discounts/validate', {
             code: String(code || '').trim().toUpperCase(),
             tripPrice: String(tripPrice || 0),
+        }, {
+            skipAuthHeaders: true,
+            skipAuthRedirect: true,
         });
     }
 }

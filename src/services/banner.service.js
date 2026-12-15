@@ -45,7 +45,10 @@ export class BannerService {
      * Gọi API lấy danh sách banners từ Backend (GET /banners)
      */
     async getBanners() {
-        const data = await apiClient.get('/banners');
+        const data = await apiClient.get('/banners', undefined, {
+            skipAuthHeaders: true,
+            skipAuthRedirect: true,
+        });
         let list = [];
         if (Array.isArray(data)) {
             list = data;

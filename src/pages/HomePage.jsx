@@ -30,9 +30,7 @@ export default function HomePage() {
 
     const handleQuickLookup = (e) => {
         if (e) e.preventDefault();
-        if (quickPhoneInput.trim()) {
-            setLookupPhone(quickPhoneInput.trim());
-        }
+        setLookupPhone(quickPhoneInput.trim());
         setIsLookupModalOpen(true);
     };
 

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { adminService } from '../services/adminService';
 
 function formatVND(amount) {
@@ -12,6 +12,7 @@ function formatVND(amount) {
 }
 
 export default function AdminDashboardPage() {
+    const navigate = useNavigate();
     // Tab đang chọn
     const [activeTab, setActiveTab] = useState('DRIVERS'); // DRIVERS | PROMOTIONS | DISCOUNTS | BANNERS | BOOKINGS
 
@@ -134,6 +135,7 @@ export default function AdminDashboardPage() {
             setDiscounts(dcList);
             setBanners(bList);
         } catch (e) {
+            if (e?.status === 401 || e?.status === 403) return;
             console.error('Error loading admin data:', e);
         } finally {
             setIsLoading(false);
@@ -141,8 +143,25 @@ export default function AdminDashboardPage() {
     };
 
     useEffect(() => {
+        if (!adminService.getAdminToken()) {
+            navigate('/admin/login', {
+                replace: true,
+                state: {
+                    message: 'Bạn chưa đăng nhập. Vui lòng đăng nhập tài khoản Quản trị viên để truy cập trang Admin.',
+                    from: '/admin',
+                },
+            });
+            return;
+        }
         loadAllData();
     }, []);
+
+    const handleAdminLogout = () => {
+        adminService.logoutAdmin();
+        navigate('/admin/login', {
+            state: { message: 'Bạn đã đăng xuất khỏi trang Quản trị viên.' },
+        });
+    };
 
     // ==========================================
     // HANDLERS TÀI XẾ
@@ -541,6 +560,7 @@ export default function AdminDashboardPage() {
         if (driverFilter === 'INACTIVE') return d.isActive === false;
         return true;
     });
+    const pendingCount = drivers.filter((d) => !d.isActive || d.approvalStatus === 'PENDING').length;
 
     return (
         <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans selection:bg-red-500 selection:text-white">
@@ -576,7 +596,7 @@ export default function AdminDashboardPage() {
                         </div>
                     </div>
 
-                    <div className="flex items-center gap-2.5">
+                    <div className="flex items-center gap-2">
                         <Link
                             to="/driver/schedule"
                             className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white text-xs font-semibold transition-all border border-slate-700 flex items-center gap-1.5"
@@ -586,10 +606,18 @@ export default function AdminDashboardPage() {
                         </Link>
                         <Link
                             to="/"
-                            className="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-bold transition-all shadow-md shadow-red-950/60"
+                            className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition-all border border-slate-700"
                         >
-                            Về Trang Chủ
+                            Trang Chủ
                         </Link>
+                        <button
+                            type="button"
+                            onClick={handleAdminLogout}
+                            className="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-bold transition-all shadow-md shadow-red-950/60 cursor-pointer"
+                            title="Đăng xuất tài khoản Quản trị"
+                        >
+                            Đăng xuất
+                        </button>
                     </div>
                 </div>
             </header>

@@ -7,7 +7,10 @@ export class TripService {
      * @param {string} code Mã chuyến xe
      */
     async getTripByCode(code) {
-        return apiClient.get(`/trips/${code}`);
+        return apiClient.get(`/trips/${code}`, undefined, {
+            skipAuthHeaders: true,
+            skipAuthRedirect: true,
+        });
     }
 
     /**

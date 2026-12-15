@@ -1,6 +1,7 @@
 import { ENV } from '../config/env.config';
 import { driverService } from './driverService';
 import { uploadService } from './upload.service';
+import { apiClient, ApiException } from './apiClient';
 
 /**
  * Service Quản Trị Hệ Thống (Admin Service)
@@ -14,7 +15,7 @@ import { uploadService } from './upload.service';
  */
 
 const STORAGE_KEYS = {
-    ADMIN_TOKEN: 'tac_driver_token',
+    ADMIN_TOKEN: 'tac_admin_token',
     ADMIN_DRIVERS: 'tac_admin_drivers_list',
     ADMIN_PROMOTIONS: 'tac_admin_promotions_list',
     ADMIN_DISCOUNTS: 'tac_admin_discounts_list',
@@ -179,10 +180,34 @@ const DEFAULT_ADMIN_BANNERS = [
 
 class AdminService {
     /**
+     * Lấy token xác thực cho Admin (ưu tiên tac_admin_token, fallback sang token tài xế nếu có để BE kiểm tra phân quyền 403)
+     */
+    getAdminToken() {
+        if (typeof window === 'undefined') return null;
+        return localStorage.getItem(STORAGE_KEYS.ADMIN_TOKEN) || driverService.getAuthToken();
+    }
+
+    /**
+     * Lưu token Admin vào localStorage
+     */
+    saveAdminToken(token) {
+        if (typeof window === 'undefined' || !token) return;
+        localStorage.setItem(STORAGE_KEYS.ADMIN_TOKEN, token);
+    }
+
+    /**
+     * Đăng xuất Quản trị viên
+     */
+    logoutAdmin() {
+        if (typeof window === 'undefined') return;
+        localStorage.removeItem(STORAGE_KEYS.ADMIN_TOKEN);
+    }
+
+    /**
      * Tạo headers an toàn, tự động đính kèm accessToken vào header
      */
     getHeaders(custom = {}) {
-        const token = driverService.getAuthToken();
+        const token = this.getAdminToken();
         const headers = {
             'Content-Type': 'application/json',
             'Accept': 'application/json',
@@ -194,6 +219,18 @@ class AdminService {
             headers['token'] = token;
         }
         return headers;
+    }
+
+    /**
+     * Helper gọi fetch cho Admin APIs và kiểm tra common lỗi 401/403
+     */
+    async adminFetch(url, options = {}) {
+        const res = await fetch(url, {
+            ...options,
+            headers: this.getHeaders(options.headers),
+        });
+        await apiClient.assertAuthorized(res, { authScope: 'admin', url });
+        return res;
     }
 
     // ==========================================
@@ -210,15 +247,16 @@ class AdminService {
                 headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
                 body: JSON.stringify({ phone, password }),
             });
-            const json = await res.json();
-            if (res.ok && (json.status === 200 || json.success || json.code === 200)) {
+            const json = await res.json().catch(() => ({}));
+            if (res.ok && (json.status === 200 || json.success || json.code === 200 || json.token || json.accessToken || json?.data?.token || json?.data?.accessToken)) {
                 const data = json.data || json;
-                if (data.token) {
-                    localStorage.setItem(STORAGE_KEYS.ADMIN_TOKEN, data.token);
+                const token = data?.accessToken || data?.token || json?.accessToken || json?.token;
+                if (token) {
+                    this.saveAdminToken(token);
                 }
                 return { success: true, data };
             }
-            return { success: false, message: json.message || 'Đăng nhập Admin thất bại' };
+            return { success: false, message: json.message || `Đăng nhập Admin thất bại (HTTP ${res.status})` };
         } catch (e) {
             return { success: false, message: e.message || 'Lỗi kết nối máy chủ' };
         }
@@ -233,16 +271,19 @@ class AdminService {
                 method: 'POST',
                 headers: { 'Accept': 'application/json' },
             });
-            const json = await res.json();
-            if (res.ok && (json.status === 200 || json.success || json.code === 200)) {
+            const json = await res.json().catch(() => ({}));
+            if (res.ok && (json.status === 200 || json.success || json.code === 200 || json.token || json.accessToken || json?.data?.token || json?.data?.accessToken)) {
                 const data = json.data || json;
-                if (data.token) {
-                    localStorage.setItem(STORAGE_KEYS.ADMIN_TOKEN, data.token);
+                const token = data?.accessToken || data?.token || json?.accessToken || json?.token;
+                if (token) {
+                    this.saveAdminToken(token);
                 }
                 return { success: true, data };
             }
-        } catch {}
-        return { success: false };
+            return { success: false, message: json.message || `Đăng nhập Admin mẫu thất bại (HTTP ${res.status})` };
+        } catch (e) {
+            return { success: false, message: e.message || 'Lỗi kết nối máy chủ' };
+        }
     }
 
     // ==========================================
@@ -274,9 +315,7 @@ class AdminService {
             }
 
             const queryStr = params.toString() ? `?${params.toString()}` : '';
-            const res = await fetch(`${ENV.API_BASE_URL}/drivers${queryStr}`, {
-                headers: this.getHeaders(),
-            });
+            const res = await this.adminFetch(`${ENV.API_BASE_URL}/drivers${queryStr}`);
             if (res.ok) {
                 const json = await res.json();
                 const list = json?.data || json;
@@ -286,6 +325,7 @@ class AdminService {
                 }
             }
         } catch (e) {
+            if (e instanceof ApiException && (e.status === 401 || e.status === 403)) throw e;
             console.warn('API /drivers error, fallback to local:', e);
         }
 
@@ -303,14 +343,13 @@ class AdminService {
      */
     async getDriverById(id) {
         try {
-            const res = await fetch(`${ENV.API_BASE_URL}/drivers/${id}`, {
-                headers: this.getHeaders(),
-            });
+            const res = await this.adminFetch(`${ENV.API_BASE_URL}/drivers/${id}`);
             if (res.ok) {
                 const json = await res.json();
                 return json?.data || json;
             }
         } catch (e) {
+            if (e instanceof ApiException && (e.status === 401 || e.status === 403)) throw e;
             console.warn(`API /drivers/${id} error:`, e);
         }
         const drivers = await this.getDrivers();
@@ -337,9 +376,8 @@ class AdminService {
         };
 
         try {
-            const res = await fetch(`${ENV.API_BASE_URL}/drivers`, {
+            const res = await this.adminFetch(`${ENV.API_BASE_URL}/drivers`, {
                 method: 'POST',
-                headers: this.getHeaders(),
                 body: JSON.stringify(payload),
             });
             if (res.ok) {
@@ -351,6 +389,7 @@ class AdminService {
             const errJson = await res.json().catch(() => null);
             return { success: false, message: errJson?.message || `Lỗi tạo tài xế (HTTP ${res.status})` };
         } catch (e) {
+            if (e instanceof ApiException && (e.status === 401 || e.status === 403)) throw e;
             console.warn('Backend createDriver failed, saving local:', e);
         }
 
@@ -384,9 +423,8 @@ class AdminService {
         };
 
         try {
-            const res = await fetch(`${ENV.API_BASE_URL}/drivers/${id}`, {
+            const res = await this.adminFetch(`${ENV.API_BASE_URL}/drivers/${id}`, {
                 method: 'PUT',
-                headers: this.getHeaders(),
                 body: JSON.stringify(payload),
             });
             if (res.ok) {
@@ -397,6 +435,7 @@ class AdminService {
             const errJson = await res.json().catch(() => null);
             return { success: false, message: errJson?.message || `Lỗi cập nhật tài xế (HTTP ${res.status})` };
         } catch (e) {
+            if (e instanceof ApiException && (e.status === 401 || e.status === 403)) throw e;
             console.warn(`Backend updateDriver ${id} failed:`, e);
         }
 
@@ -415,15 +454,15 @@ class AdminService {
      */
     async deleteDriver(id) {
         try {
-            const res = await fetch(`${ENV.API_BASE_URL}/drivers/${id}`, {
+            const res = await this.adminFetch(`${ENV.API_BASE_URL}/drivers/${id}`, {
                 method: 'DELETE',
-                headers: this.getHeaders(),
             });
             if (res.ok) {
                 await this.refreshLocalDrivers();
                 return { success: true };
             }
         } catch (e) {
+            if (e instanceof ApiException && (e.status === 401 || e.status === 403)) throw e;
             console.warn(`Backend deleteDriver ${id} failed:`, e);
         }
 
@@ -444,7 +483,7 @@ class AdminService {
 
     async refreshLocalDrivers() {
         try {
-            const res = await fetch(`${ENV.API_BASE_URL}/drivers`, { headers: this.getHeaders() });
+            const res = await this.adminFetch(`${ENV.API_BASE_URL}/drivers`);
             if (res.ok) {
                 const json = await res.json();
                 const list = json?.data || json;
@@ -452,7 +491,9 @@ class AdminService {
                     localStorage.setItem(STORAGE_KEYS.ADMIN_DRIVERS, JSON.stringify(list));
                 }
             }
-        } catch {}
+        } catch (e) {
+            if (e instanceof ApiException && (e.status === 401 || e.status === 403)) throw e;
+        }
     }
 
     // ==========================================
@@ -473,9 +514,7 @@ class AdminService {
                 params.append('isActive', String(isActive));
             }
 
-            const res = await fetch(`${ENV.API_BASE_URL}/promotion-trips/all?${params.toString()}`, {
-                headers: this.getHeaders(),
-            });
+            const res = await this.adminFetch(`${ENV.API_BASE_URL}/promotion-trips/all?${params.toString()}`);
             if (res.ok) {
                 const json = await res.json();
                 const list = json?.data?.content || json?.data || json;
@@ -485,6 +524,7 @@ class AdminService {
                 }
             }
         } catch (e) {
+            if (e instanceof ApiException && (e.status === 401 || e.status === 403)) throw e;
             console.warn('API /promotion-trips/all error, fallback local:', e);
         }
         const local = localStorage.getItem(STORAGE_KEYS.ADMIN_PROMOTIONS);
@@ -517,9 +557,8 @@ class AdminService {
         };
 
         try {
-            const res = await fetch(`${ENV.API_BASE_URL}/promotion-trips`, {
+            const res = await this.adminFetch(`${ENV.API_BASE_URL}/promotion-trips`, {
                 method: 'POST',
-                headers: this.getHeaders(),
                 body: JSON.stringify(payload),
             });
             if (res.ok) {
@@ -529,6 +568,7 @@ class AdminService {
             const errJson = await res.json().catch(() => null);
             return { success: false, message: errJson?.message || `Lỗi tạo gói cước (HTTP ${res.status})` };
         } catch (e) {
+            if (e instanceof ApiException && (e.status === 401 || e.status === 403)) throw e;
             console.warn('Backend createPromotionTrip error, saving local:', e);
         }
 
@@ -565,9 +605,8 @@ class AdminService {
         };
 
         try {
-            const res = await fetch(`${ENV.API_BASE_URL}/promotion-trips/${id}`, {
+            const res = await this.adminFetch(`${ENV.API_BASE_URL}/promotion-trips/${id}`, {
                 method: 'PUT',
-                headers: this.getHeaders(),
                 body: JSON.stringify(payload),
             });
             if (res.ok) {
@@ -577,6 +616,7 @@ class AdminService {
             const errJson = await res.json().catch(() => null);
             return { success: false, message: errJson?.message || `Lỗi cập nhật gói cước (HTTP ${res.status})` };
         } catch (e) {
+            if (e instanceof ApiException && (e.status === 401 || e.status === 403)) throw e;
             console.warn(`Backend updatePromotionTrip ${id} error:`, e);
         }
 
@@ -595,14 +635,14 @@ class AdminService {
      */
     async deletePromotionTrip(id) {
         try {
-            const res = await fetch(`${ENV.API_BASE_URL}/promotion-trips/${id}`, {
+            const res = await this.adminFetch(`${ENV.API_BASE_URL}/promotion-trips/${id}`, {
                 method: 'DELETE',
-                headers: this.getHeaders(),
             });
             if (res.ok) {
                 return { success: true };
             }
         } catch (e) {
+            if (e instanceof ApiException && (e.status === 401 || e.status === 403)) throw e;
             console.warn(`Backend deletePromotionTrip ${id} error:`, e);
         }
 
@@ -630,9 +670,7 @@ class AdminService {
                 params.append('isActive', String(isActive));
             }
 
-            const res = await fetch(`${ENV.API_BASE_URL}/discounts?${params.toString()}`, {
-                headers: this.getHeaders(),
-            });
+            const res = await this.adminFetch(`${ENV.API_BASE_URL}/discounts?${params.toString()}`);
             if (res.ok) {
                 const json = await res.json();
                 const list = json?.data?.content || json?.data || json;
@@ -642,6 +680,7 @@ class AdminService {
                 }
             }
         } catch (e) {
+            if (e instanceof ApiException && (e.status === 401 || e.status === 403)) throw e;
             console.warn('API /discounts error, fallback local:', e);
         }
 
@@ -668,9 +707,8 @@ class AdminService {
         };
 
         try {
-            const res = await fetch(`${ENV.API_BASE_URL}/discounts`, {
+            const res = await this.adminFetch(`${ENV.API_BASE_URL}/discounts`, {
                 method: 'POST',
-                headers: this.getHeaders(),
                 body: JSON.stringify(payload),
             });
             if (res.ok) {
@@ -680,6 +718,7 @@ class AdminService {
             const errJson = await res.json().catch(() => null);
             return { success: false, message: errJson?.message || `Lỗi tạo voucher (HTTP ${res.status})` };
         } catch (e) {
+            if (e instanceof ApiException && (e.status === 401 || e.status === 403)) throw e;
             console.warn('Backend createDiscount error, saving local:', e);
         }
 
@@ -709,9 +748,8 @@ class AdminService {
         };
 
         try {
-            const res = await fetch(`${ENV.API_BASE_URL}/discounts/${id}`, {
+            const res = await this.adminFetch(`${ENV.API_BASE_URL}/discounts/${id}`, {
                 method: 'PUT',
-                headers: this.getHeaders(),
                 body: JSON.stringify(payload),
             });
             if (res.ok) {
@@ -721,6 +759,7 @@ class AdminService {
             const errJson = await res.json().catch(() => null);
             return { success: false, message: errJson?.message || `Lỗi cập nhật voucher (HTTP ${res.status})` };
         } catch (e) {
+            if (e instanceof ApiException && (e.status === 401 || e.status === 403)) throw e;
             console.warn(`Backend updateDiscount ${id} error:`, e);
         }
 
@@ -739,14 +778,14 @@ class AdminService {
      */
     async deleteDiscount(id) {
         try {
-            const res = await fetch(`${ENV.API_BASE_URL}/discounts/${id}`, {
+            const res = await this.adminFetch(`${ENV.API_BASE_URL}/discounts/${id}`, {
                 method: 'DELETE',
-                headers: this.getHeaders(),
             });
             if (res.ok) {
                 return { success: true };
             }
         } catch (e) {
+            if (e instanceof ApiException && (e.status === 401 || e.status === 403)) throw e;
             console.warn(`Backend deleteDiscount ${id} error:`, e);
         }
 
@@ -774,9 +813,7 @@ class AdminService {
                 params.append('status', status);
             }
 
-            const res = await fetch(`${ENV.API_BASE_URL}/banners/all?${params.toString()}`, {
-                headers: this.getHeaders(),
-            });
+            const res = await this.adminFetch(`${ENV.API_BASE_URL}/banners/all?${params.toString()}`);
             if (res.ok) {
                 const json = await res.json();
                 const list = json?.data?.content || json?.data || json;
@@ -786,6 +823,7 @@ class AdminService {
                 }
             }
         } catch (e) {
+            if (e instanceof ApiException && (e.status === 401 || e.status === 403)) throw e;
             console.warn('API /banners/all error, fallback local:', e);
         }
 
@@ -813,9 +851,8 @@ class AdminService {
         };
 
         try {
-            const res = await fetch(`${ENV.API_BASE_URL}/banners`, {
+            const res = await this.adminFetch(`${ENV.API_BASE_URL}/banners`, {
                 method: 'POST',
-                headers: this.getHeaders(),
                 body: JSON.stringify(payload),
             });
             if (res.ok) {
@@ -825,6 +862,7 @@ class AdminService {
             const errJson = await res.json().catch(() => null);
             return { success: false, message: errJson?.message || `Lỗi tạo banner (HTTP ${res.status})` };
         } catch (e) {
+            if (e instanceof ApiException && (e.status === 401 || e.status === 403)) throw e;
             console.warn('Backend createBanner error, saving local:', e);
         }
 
@@ -855,9 +893,8 @@ class AdminService {
         };
 
         try {
-            const res = await fetch(`${ENV.API_BASE_URL}/banners/${id}`, {
+            const res = await this.adminFetch(`${ENV.API_BASE_URL}/banners/${id}`, {
                 method: 'PUT',
-                headers: this.getHeaders(),
                 body: JSON.stringify(payload),
             });
             if (res.ok) {
@@ -867,6 +904,7 @@ class AdminService {
             const errJson = await res.json().catch(() => null);
             return { success: false, message: errJson?.message || `Lỗi cập nhật banner (HTTP ${res.status})` };
         } catch (e) {
+            if (e instanceof ApiException && (e.status === 401 || e.status === 403)) throw e;
             console.warn(`Backend updateBanner ${id} error:`, e);
         }
 
@@ -885,14 +923,14 @@ class AdminService {
      */
     async deleteBanner(id) {
         try {
-            const res = await fetch(`${ENV.API_BASE_URL}/banners/${id}`, {
+            const res = await this.adminFetch(`${ENV.API_BASE_URL}/banners/${id}`, {
                 method: 'DELETE',
-                headers: this.getHeaders(),
             });
             if (res.ok) {
                 return { success: true };
             }
         } catch (e) {
+            if (e instanceof ApiException && (e.status === 401 || e.status === 403)) throw e;
             console.warn(`Backend deleteBanner ${id} error:`, e);
         }
 
@@ -910,15 +948,14 @@ class AdminService {
         const cleanPhone = (phone || '').replace(/[^0-9]/g, '');
         if (!cleanPhone) return [];
         try {
-            const res = await fetch(`${ENV.API_BASE_URL}/bookings/upcoming?phone=${encodeURIComponent(cleanPhone)}`, {
-                headers: this.getHeaders(),
-            });
+            const res = await this.adminFetch(`${ENV.API_BASE_URL}/bookings/upcoming?phone=${encodeURIComponent(cleanPhone)}`);
             if (res.ok) {
                 const json = await res.json();
                 const list = json?.data || json;
                 if (Array.isArray(list) && list.length > 0) return list;
             }
         } catch (e) {
+            if (e instanceof ApiException && (e.status === 401 || e.status === 403)) throw e;
             console.warn('API /bookings/upcoming error:', e);
         }
         const allTrips = driverService.getAllTrips();

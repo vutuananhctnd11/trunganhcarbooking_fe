@@ -1,22 +1,85 @@
-import React from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import React, { useEffect } from 'react';
+import { BrowserRouter, Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom';
 import HomePage from './pages/HomePage';
 import TripTrackingPage from './pages/TripTrackingPage';
 import DemoMapPage from './pages/DemoMapPage';
 import DriverSchedulePage from './pages/DriverSchedulePage';
 import AdminDashboardPage from './pages/AdminDashboardPage';
+import DriverLoginPage from './pages/DriverLoginPage';
+import AdminLoginPage from './pages/AdminLoginPage';
+import ForbiddenPage from './pages/ForbiddenPage';
+
+/**
+ * Component lắng nghe sự kiện lỗi xác thực chung (401 Unauthorized & 403 Forbidden)
+ * được phát ra từ ApiClient / driverService / adminService để chuyển hướng tập trung.
+ */
+function AuthNavigationHandler() {
+    const navigate = useNavigate();
+    const location = useLocation();
+
+    useEffect(() => {
+        const handleUnauthorized = (event) => {
+            const detail = event?.detail || {};
+            const scope = detail.scope || (location.pathname.startsWith('/admin') ? 'admin' : 'driver');
+            const targetLogin = scope === 'admin' ? '/admin/login' : '/driver/login';
+            if (location.pathname === targetLogin) return;
+
+            navigate(targetLogin, {
+                replace: true,
+                state: {
+                    message:
+                        detail.message ||
+                        'Phiên đăng nhập đã hết hạn hoặc bạn chưa đăng nhập. Vui lòng đăng nhập lại.',
+                    from: detail.from || location.pathname,
+                },
+            });
+        };
+
+        const handleForbidden = (event) => {
+            const detail = event?.detail || {};
+            if (location.pathname === '/forbidden' || location.pathname === '/403') return;
+
+            navigate('/forbidden', {
+                replace: true,
+                state: {
+                    message:
+                        detail.message ||
+                        'Bạn không có quyền truy cập vào trang hoặc thực hiện thao tác này.',
+                    from: detail.from || location.pathname,
+                    scope: detail.scope || (location.pathname.startsWith('/admin') ? 'admin' : 'driver'),
+                },
+            });
+        };
+
+        window.addEventListener('api:unauthorized', handleUnauthorized);
+        window.addEventListener('api:forbidden', handleForbidden);
+        return () => {
+            window.removeEventListener('api:unauthorized', handleUnauthorized);
+            window.removeEventListener('api:forbidden', handleForbidden);
+        };
+    }, [navigate, location.pathname]);
+
+    return null;
+}
+
 function App() {
-    return (<BrowserRouter>
-      <Routes>
-        <Route path="/" element={<HomePage />}/>
-        <Route path="/trip/:code" element={<TripTrackingPage />}/>
-        <Route path="/demo-map" element={<DemoMapPage />}/>
-        <Route path="/driver/schedule" element={<DriverSchedulePage />}/>
-        <Route path="/driver" element={<Navigate to="/driver/schedule" replace/>}/>
-        <Route path="/driver/login" element={<Navigate to="/driver/schedule" replace/>}/>
-        <Route path="/admin" element={<AdminDashboardPage />}/>
-        <Route path="/admin/*" element={<AdminDashboardPage />}/>
-      </Routes>
-    </BrowserRouter>);
+    return (
+        <BrowserRouter>
+            <AuthNavigationHandler />
+            <Routes>
+                <Route path="/" element={<HomePage />} />
+                <Route path="/trip/:code" element={<TripTrackingPage />} />
+                <Route path="/demo-map" element={<DemoMapPage />} />
+                <Route path="/driver/login" element={<DriverLoginPage />} />
+                <Route path="/driver/schedule" element={<DriverSchedulePage />} />
+                <Route path="/driver" element={<Navigate to="/driver/schedule" replace />} />
+                <Route path="/admin/login" element={<AdminLoginPage />} />
+                <Route path="/admin" element={<AdminDashboardPage />} />
+                <Route path="/admin/*" element={<AdminDashboardPage />} />
+                <Route path="/forbidden" element={<ForbiddenPage />} />
+                <Route path="/403" element={<ForbiddenPage />} />
+            </Routes>
+        </BrowserRouter>
+    );
 }
 export default App;

@@ -189,6 +189,7 @@ export default function TripLookupModal({ isOpen, onClose, initialPhone = '' }) 
                                             setPhone('');
                                             setTrips([]);
                                             setHasSearched(false);
+                                            setErrorMsg('');
                                         }}
                                         className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white p-0.5 cursor-pointer"
                                     >
@@ -198,7 +199,8 @@ export default function TripLookupModal({ isOpen, onClose, initialPhone = '' }) 
                             </div>
 
                             <button
-                                type="submit"
+                                type="button"
+                                onClick={() => handleSearch(phone)}
                                 disabled={isLoading}
                                 className="px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-500 disabled:opacity-50 text-white text-xs sm:text-sm font-bold transition-all shadow-md shadow-red-950/40 flex items-center gap-1.5 shrink-0 cursor-pointer"
                             >

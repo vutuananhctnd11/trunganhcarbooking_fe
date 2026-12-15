@@ -6,21 +6,30 @@ export class BookingService {
      * Tạo đơn đặt xe mới (POST /api/v1/bookings - API 1.1)
      */
     async createBooking(payload) {
-        return apiClient.post('/bookings', payload);
+        return apiClient.post('/bookings', payload, {
+            skipAuthHeaders: true,
+            skipAuthRedirect: true,
+        });
     }
 
     /**
      * Lấy thông tin chuyến đi theo mã chuyến (GET /api/v1/trips/{code} - API 2.1)
      */
     async getTripByCode(code) {
-        return apiClient.get(`/trips/${code}`);
+        return apiClient.get(`/trips/${code}`, undefined, {
+            skipAuthHeaders: true,
+            skipAuthRedirect: true,
+        });
     }
 
     /**
      * Lấy thông tin chuyến đi (legacy alias)
      */
     async getBookingByCode(code) {
-        return apiClient.get(`/trips/${code}`);
+        return apiClient.get(`/trips/${code}`, undefined, {
+            skipAuthHeaders: true,
+            skipAuthRedirect: true,
+        });
     }
 
     /**
@@ -33,7 +42,11 @@ export class BookingService {
         if (cleanPhone.length < 8) return [];
 
         try {
-            const apiRes = await apiClient.get('/bookings/upcoming', { phone: cleanPhone });
+            const apiRes = await apiClient.get(
+                '/bookings/upcoming',
+                { phone: cleanPhone },
+                { skipAuthHeaders: true, skipAuthRedirect: true }
+            );
             const list = Array.isArray(apiRes)
                 ? apiRes
                 : (apiRes?.data?.content || apiRes?.data || apiRes?.content || []);
@@ -56,7 +69,11 @@ export class BookingService {
         if (cleanPhone.length < 8) return [];
 
         try {
-            const apiRes = await apiClient.get('/bookings/history', { phone: cleanPhone });
+            const apiRes = await apiClient.get(
+                '/bookings/history',
+                { phone: cleanPhone },
+                { skipAuthHeaders: true, skipAuthRedirect: true }
+            );
             const list = Array.isArray(apiRes)
                 ? apiRes
                 : (apiRes?.data?.content || apiRes?.data || apiRes?.content || []);

@@ -1,5 +1,6 @@
 import { ENV } from '../config/env.config';
 import { uploadService } from './upload.service';
+import { apiClient, ApiException } from './apiClient';
 /**
  * Dịch vụ Quản lý Tài xế & Lịch trình Chuyến đi (Driver Service)
  * Lưu trữ dữ liệu an toàn trên localStorage, hỗ trợ xem lịch trình 30 ngày,
@@ -509,54 +510,39 @@ export const driverService = {
     },
 
     /**
+     * Helper gọi các API lịch trình tài xế có kiểm tra common lỗi 401/403
+     */
+    async fetchDriverScheduleEndpoint(path) {
+        const url = `${ENV.API_BASE_URL}${path}`;
+        const res = await fetch(url, {
+            method: 'GET',
+            headers: this.getAuthHeaders(),
+        });
+
+        // Xử lý common: nếu 401 -> chuyển về màn login tài xế kèm thông báo; nếu 403 -> chuyển về trang 403
+        await apiClient.assertAuthorized(res, { authScope: 'driver', url });
+
+        if (res.ok) {
+            const json = await res.json();
+            return json?.data || json;
+        }
+        return null;
+    },
+
+    /**
      * API 6.1: Xem số chuyến mỗi ngày trong 30 ngày tới
      * GET /api/v1/driver/my-schedule/next-30-days
-     * Truyền token an toàn qua Header (Authorization Bearer & accessToken)
      */
     async getMyScheduleNext30Days() {
         try {
-            let token = this.getAuthToken();
-            if (!token) {
-                // Tự động gọi login demo để lấy accessToken thật từ backend
-                const demo = await this.loginAsDemo();
-                token = demo?.token || this.getAuthToken();
-            }
-
-            const fetchFromBackend = async (tk) => {
-                const headers = {
-                    'Accept': 'application/json',
-                };
-                if (tk) {
-                    headers['Authorization'] = `Bearer ${tk}`;
-                    headers['accessToken'] = tk;
-                    headers['token'] = tk;
-                }
-                const url = `${ENV.API_BASE_URL}/driver/my-schedule/next-30-days`;
-                return await fetch(url, {
-                    method: 'GET',
-                    headers,
-                });
-            };
-
-            let res = await fetchFromBackend(token);
-            // Nếu bị 401 hoặc 403 (token hết hạn hoặc chưa đồng bộ), tự động refresh accessToken
-            if (res.status === 401 || res.status === 403) {
-                console.warn('API 6.1 got 403 Forbidden, refreshing accessToken via demo login...');
-                const refreshed = await this.loginAsDemo();
-                const freshToken = refreshed?.token || this.getAuthToken();
-                if (freshToken) {
-                    res = await fetchFromBackend(freshToken);
-                }
-            }
-
-            if (res.ok) {
-                const json = await res.json();
-                const list = json?.data || json;
-                if (Array.isArray(list) && list.length > 0) {
-                    return list;
-                }
+            const list = await this.fetchDriverScheduleEndpoint('/driver/my-schedule/next-30-days');
+            if (Array.isArray(list) && list.length > 0) {
+                return list;
             }
         } catch (err) {
+            if (err instanceof ApiException && (err.status === 401 || err.status === 403)) {
+                throw err;
+            }
             console.warn('API 6.1 (next-30-days) error, using local calculation:', err);
         }
         return null;
@@ -565,47 +551,14 @@ export const driverService = {
     /**
      * API 6.2: Xem chi tiết lịch trình hôm nay
      * GET /api/v1/driver/my-schedule/today
-     * Truyền token an toàn qua Header (Authorization Bearer & accessToken)
      */
     async getMyScheduleToday() {
         try {
-            let token = this.getAuthToken();
-            if (!token) {
-                const demo = await this.loginAsDemo();
-                token = demo?.token || this.getAuthToken();
-            }
-
-            const fetchFromBackend = async (tk) => {
-                const headers = {
-                    'Accept': 'application/json',
-                };
-                if (tk) {
-                    headers['Authorization'] = `Bearer ${tk}`;
-                    headers['accessToken'] = tk;
-                    headers['token'] = tk;
-                }
-                const url = `${ENV.API_BASE_URL}/driver/my-schedule/today`;
-                return await fetch(url, {
-                    method: 'GET',
-                    headers,
-                });
-            };
-
-            let res = await fetchFromBackend(token);
-            if (res.status === 401 || res.status === 403) {
-                console.warn('API 6.2 got 403 Forbidden, refreshing accessToken via demo login...');
-                const refreshed = await this.loginAsDemo();
-                const freshToken = refreshed?.token || this.getAuthToken();
-                if (freshToken) {
-                    res = await fetchFromBackend(freshToken);
-                }
-            }
-
-            if (res.ok) {
-                const json = await res.json();
-                return json?.data || json;
-            }
+            return await this.fetchDriverScheduleEndpoint('/driver/my-schedule/today');
         } catch (err) {
+            if (err instanceof ApiException && (err.status === 401 || err.status === 403)) {
+                throw err;
+            }
             console.warn('API 6.2 (today) error, using local store:', err);
         }
         return null;
@@ -614,47 +567,16 @@ export const driverService = {
     /**
      * API 6.3: Xem chi tiết lịch trình theo ngày tùy chọn
      * GET /api/v1/driver/my-schedule/by-date?date=YYYY-MM-DD
-     * Truyền token an toàn qua Header (Authorization Bearer & accessToken)
      */
     async getMyScheduleByDate(dateStr) {
         try {
-            let token = this.getAuthToken();
-            if (!token) {
-                const demo = await this.loginAsDemo();
-                token = demo?.token || this.getAuthToken();
-            }
-
-            const fetchFromBackend = async (tk) => {
-                const headers = {
-                    'Accept': 'application/json',
-                };
-                if (tk) {
-                    headers['Authorization'] = `Bearer ${tk}`;
-                    headers['accessToken'] = tk;
-                    headers['token'] = tk;
-                }
-                const url = `${ENV.API_BASE_URL}/driver/my-schedule/by-date?date=${encodeURIComponent(dateStr)}`;
-                return await fetch(url, {
-                    method: 'GET',
-                    headers,
-                });
-            };
-
-            let res = await fetchFromBackend(token);
-            if (res.status === 401 || res.status === 403) {
-                console.warn(`API 6.3 for date ${dateStr} got 403 Forbidden, refreshing accessToken...`);
-                const refreshed = await this.loginAsDemo();
-                const freshToken = refreshed?.token || this.getAuthToken();
-                if (freshToken) {
-                    res = await fetchFromBackend(freshToken);
-                }
-            }
-
-            if (res.ok) {
-                const json = await res.json();
-                return json?.data || json;
-            }
+            return await this.fetchDriverScheduleEndpoint(
+                `/driver/my-schedule/by-date?date=${encodeURIComponent(dateStr)}`
+            );
         } catch (err) {
+            if (err instanceof ApiException && (err.status === 401 || err.status === 403)) {
+                throw err;
+            }
             console.warn(`API 6.3 (by-date ${dateStr}) error, using local store:`, err);
         }
         return null;

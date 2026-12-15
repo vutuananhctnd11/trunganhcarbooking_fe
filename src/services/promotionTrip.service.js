@@ -98,7 +98,10 @@ export class PromotionTripService {
      * Gọi API lấy danh sách các gói cước / chuyến ưu đãi (GET /promotion-trips)
      */
     async getPromotionTrips(params = { isActive: true, page: 0, size: 5 }) {
-        const data = await apiClient.get('/promotion-trips', params);
+        const data = await apiClient.get('/promotion-trips', params, {
+            skipAuthHeaders: true,
+            skipAuthRedirect: true,
+        });
         let list = [];
         if (Array.isArray(data)) {
             list = data;

@@ -60,11 +60,17 @@ export default function DriverSchedulePage() {
 
     // Tải dữ liệu tài xế và gọi API 6.1 (30 ngày tới)
     const loadDriverData = async () => {
-        let driver = driverService.getCurrentDriver();
-        let token = driverService.getAuthToken();
-        // Luôn đảm bảo có tài khoản tài xế và accessToken hợp lệ từ backend để tránh 403 Forbidden
+        const driver = driverService.getCurrentDriver();
+        const token = driverService.getAuthToken();
         if (!driver || !token) {
-            driver = await driverService.loginAsDemo();
+            navigate('/driver/login', {
+                replace: true,
+                state: {
+                    message: 'Bạn chưa đăng nhập. Vui lòng đăng nhập tài khoản tài xế để xem lịch trình.',
+                    from: '/driver/schedule',
+                },
+            });
+            return false;
         }
         setCurrentDriver(driver);
 
@@ -79,6 +85,7 @@ export default function DriverSchedulePage() {
                 setApi30DaysList(api30Days);
             }
         } catch (e) {
+            if (e?.status === 401 || e?.status === 403) return false;
             console.warn('Cannot fetch API 6.1, using local calculation:', e);
         }
 
@@ -89,6 +96,7 @@ export default function DriverSchedulePage() {
             playUrgentNotificationSound();
             setHasPlayedSound(true);
         }
+        return true;
     };
 
     // Gọi API 6.2 (Hôm nay) hoặc API 6.3 (Theo ngày tùy chọn)
@@ -152,6 +160,7 @@ export default function DriverSchedulePage() {
                 setCurrentAvailableSlots([]);
             }
         } catch (err) {
+            if (err?.status === 401 || err?.status === 403) return;
             console.warn(`Lỗi gọi API 6.2/6.3 cho ngày ${dateKey}:`, err);
             setCurrentAvailableSlots([]);
         } finally {
@@ -160,10 +169,21 @@ export default function DriverSchedulePage() {
     };
 
     useEffect(() => {
+        const driver = driverService.getCurrentDriver();
+        const token = driverService.getAuthToken();
+        if (!driver || !token) {
+            navigate('/driver/login', {
+                replace: true,
+                state: {
+                    message: 'Bạn chưa đăng nhập. Vui lòng đăng nhập tài khoản tài xế để xem lịch trình.',
+                    from: '/driver/schedule',
+                },
+            });
+            return;
+        }
         const todayStr = formatDateKey(new Date());
         setSelectedDateKey(todayStr);
         loadDriverData();
-        fetchScheduleForDate(todayStr);
 
         // Tự động kiểm tra chuyến sắp xuất phát mỗi phút
         const interval = setInterval(() => {
@@ -178,7 +198,7 @@ export default function DriverSchedulePage() {
 
     // Lắng nghe khi selectedDateKey đổi -> gọi API 6.2 hoặc 6.3
     useEffect(() => {
-        if (selectedDateKey) {
+        if (selectedDateKey && driverService.getAuthToken()) {
             fetchScheduleForDate(selectedDateKey);
         }
     }, [selectedDateKey]);
@@ -264,7 +284,9 @@ export default function DriverSchedulePage() {
     const handleLogout = () => {
         driverService.logout();
         setCurrentDriver(null);
-        navigate('/');
+        navigate('/driver/login', {
+            state: { message: 'Bạn đã đăng xuất tài khoản tài xế.' },
+        });
     };
     // Format tiền tệ VNĐ
     const formatVND = (amount) => {

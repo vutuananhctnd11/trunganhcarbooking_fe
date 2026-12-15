@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { tripService } from '../services/trip.service';
-import MessengerNotifyCard from '../components/MessengerNotifyCard';
+import MessengerNotifyCard, { getMessengerTripUrl } from '../components/MessengerNotifyCard';
 
 // Định nghĩa 4 bước tiến trình chuyến đi theo quy trình
 export const TIMELINE_STEPS = [
@@ -368,6 +368,7 @@ export default function TripTrackingPage() {
     };
 
     const pickupDateTimeDisplay = [trip.pickupTime, trip.pickupDate].filter(Boolean).join(' • ');
+    const messengerTargetUrl = getMessengerTripUrl(trip.code || tripCode, trip.messengerLink);
 
     return (
         <div className="min-h-screen bg-slate-950 text-slate-100 selection:bg-red-600 selection:text-white pb-16">
@@ -392,7 +393,7 @@ export default function TripTrackingPage() {
                         </div>
                     </Link>
 
-                    {/* Trạng thái kết nối Realtime & Mã chuyến */}
+                    {/* Trạng thái kết nối Realtime, nút Messenger & Mã chuyến */}
                     <div className="flex items-center gap-2 text-xs shrink-0">
                         {!fetchError && (
                             <>
@@ -406,6 +407,18 @@ export default function TripTrackingPage() {
                                 </span>
                             </>
                         )}
+                        <a
+                            href={messengerTargetUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#0084FF] hover:bg-[#0073E6] text-white font-bold text-[11px] sm:text-xs shadow-md shadow-[#0084FF]/30 transition-all no-underline active:scale-95"
+                            title="Mở Messenger để nhận thông báo & trao đổi"
+                        >
+                            <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                <path d="M12 2C6.477 2 2 6.145 2 11.259c0 2.913 1.454 5.512 3.726 7.21V22l3.405-1.869c.909.252 1.871.388 2.869.388 5.523 0 10-4.145 10-9.259S17.523 2 12 2zm1.003 12.463l-2.546-2.715-4.969 2.715 5.466-5.802 2.608 2.715 4.907-2.715-5.466 5.802z" />
+                            </svg>
+                            <span className="hidden xs:inline sm:inline">Messenger</span>
+                        </a>
                         <span className="font-mono text-red-400 bg-red-950/70 px-2.5 py-1 rounded-lg border border-red-800/50 font-bold">
                             #{trip.code || tripCode || '---'}
                         </span>
@@ -717,11 +730,23 @@ export default function TripTrackingPage() {
                                     </div>
                                 </div>
 
-                                <div className="mt-5 pt-4 border-t border-slate-800">
+                                <div className="mt-5 pt-4 border-t border-slate-800 flex flex-col gap-2.5">
+                                    <a
+                                        href={messengerTargetUrl}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="w-full py-3.5 px-4 rounded-xl font-bold text-xs sm:text-sm text-white bg-[#0084FF] hover:bg-[#0073E6] shadow-lg shadow-[#0084FF]/30 active:scale-[0.98] transition-all duration-150 flex items-center justify-center gap-2 no-underline"
+                                    >
+                                        <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                            <path d="M12 2C6.477 2 2 6.145 2 11.259c0 2.913 1.454 5.512 3.726 7.21V22l3.405-1.869c.909.252 1.871.388 2.869.388 5.523 0 10-4.145 10-9.259S17.523 2 12 2zm1.003 12.463l-2.546-2.715-4.969 2.715 5.466-5.802 2.608 2.715 4.907-2.715-5.466 5.802z" />
+                                        </svg>
+                                        <span>Chuyển hướng đến Messenger nhận thông báo</span>
+                                    </a>
+
                                     <button
                                         type="button"
                                         onClick={handleShareTrip}
-                                        className="w-full py-3 px-4 rounded-xl font-semibold text-xs sm:text-sm text-slate-200 bg-slate-800/80 hover:bg-slate-700/80 border border-slate-700/70 active:scale-[0.98] transition-all duration-150 flex items-center justify-center gap-2 cursor-pointer"
+                                        className="w-full py-2.5 px-4 rounded-xl font-semibold text-xs sm:text-sm text-slate-200 bg-slate-800/80 hover:bg-slate-700/80 border border-slate-700/70 active:scale-[0.98] transition-all duration-150 flex items-center justify-center gap-2 cursor-pointer"
                                     >
                                         <svg className="w-4 h-4 text-slate-300" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z" />

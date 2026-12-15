@@ -68,39 +68,90 @@ export const DEFAULT_DAY_SLOTS = [
 ];
 
 /**
- * Tính toán các mốc giờ khả dụng dựa trên danh sách chuyến bận
+ * Lấy chuỗi ngày địa phương chuẩn YYYY-MM-DD
  */
-export function calculateAvailableSlots(busyTrips) {
-    if (!busyTrips || busyTrips.length === 0) {
-        return DEFAULT_DAY_SLOTS;
-    }
-    return DEFAULT_DAY_SLOTS.filter((slot) => {
-        const [h, m] = slot.split(':').map(Number);
-        if (isNaN(h) || isNaN(m)) return true;
-        const slotMinutes = h * 60 + m;
-        for (const trip of busyTrips) {
-            let startMinutes = 0;
-            let endMinutes = 0;
-            if (trip.start_time && trip.busy_until) {
-                const sPart = trip.start_time.includes('T') ? trip.start_time.split('T')[1] : trip.start_time;
-                const ePart = trip.busy_until.includes('T') ? trip.busy_until.split('T')[1] : trip.busy_until;
-                const [sh, sm] = sPart.split(':').map(Number);
-                const [eh, em] = ePart.split(':').map(Number);
-                startMinutes = sh * 60 + sm;
-                endMinutes = eh * 60 + em;
-            } else if (trip.time_display && trip.time_display.includes('-')) {
-                const [s, e] = trip.time_display.split('-').map((x) => x.trim());
-                const [sh, sm] = s.split(':').map(Number);
-                const [eh, em] = e.split(':').map(Number);
-                startMinutes = sh * 60 + sm;
-                endMinutes = eh * 60 + em;
-            }
-            if (slotMinutes >= startMinutes && slotMinutes < endMinutes) {
-                return false;
-            }
-        }
-        return true;
+export function getLocalDateString(date = new Date()) {
+    const y = date.getFullYear();
+    const m = String(date.getMonth() + 1).padStart(2, '0');
+    const d = String(date.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+}
+
+/**
+ * Lấy chuỗi giờ địa phương chuẩn HH:mm
+ */
+export function getLocalTimeString(date = new Date()) {
+    return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+}
+
+/**
+ * Kiểm tra thời gian đón (dateStr + timeStr) có nằm trong quá khứ so với hiện tại hay không
+ */
+export function isPickupTimeInPast(dateStr, timeStr, now = new Date()) {
+    if (!dateStr || !timeStr) return false;
+    const todayStr = getLocalDateString(now);
+    if (dateStr < todayStr) return true;
+    if (dateStr > todayStr) return false;
+
+    const [h, m] = String(timeStr).split(':').map(Number);
+    if (isNaN(h) || isNaN(m)) return false;
+    const targetMinutes = h * 60 + m;
+    const nowMinutes = now.getHours() * 60 + now.getMinutes();
+    return targetMinutes <= nowMinutes;
+}
+
+/**
+ * Lọc bỏ các khung giờ trong quá khứ khi ngày được chọn là hôm nay (hoặc ngày đã qua)
+ */
+export function filterPastSlots(slots, dateStr, now = new Date()) {
+    if (!Array.isArray(slots)) return [];
+    const todayStr = getLocalDateString(now);
+    if (dateStr < todayStr) return [];
+    if (dateStr > todayStr) return slots;
+
+    const nowMinutes = now.getHours() * 60 + now.getMinutes();
+    return slots.filter((slot) => {
+        const [h, m] = String(slot).split(':').map(Number);
+        if (isNaN(h) || isNaN(m)) return false;
+        return h * 60 + m > nowMinutes;
     });
+}
+
+/**
+ * Tính toán các mốc giờ khả dụng dựa trên danh sách chuyến bận và ngày đón
+ */
+export function calculateAvailableSlots(busyTrips, dateStr = '') {
+    const baseSlots = (!busyTrips || busyTrips.length === 0)
+        ? DEFAULT_DAY_SLOTS
+        : DEFAULT_DAY_SLOTS.filter((slot) => {
+            const [h, m] = slot.split(':').map(Number);
+            if (isNaN(h) || isNaN(m)) return true;
+            const slotMinutes = h * 60 + m;
+            for (const trip of busyTrips) {
+                let startMinutes = 0;
+                let endMinutes = 0;
+                if (trip.start_time && trip.busy_until) {
+                    const sPart = trip.start_time.includes('T') ? trip.start_time.split('T')[1] : trip.start_time;
+                    const ePart = trip.busy_until.includes('T') ? trip.busy_until.split('T')[1] : trip.busy_until;
+                    const [sh, sm] = sPart.split(':').map(Number);
+                    const [eh, em] = ePart.split(':').map(Number);
+                    startMinutes = sh * 60 + sm;
+                    endMinutes = eh * 60 + em;
+                } else if (trip.time_display && trip.time_display.includes('-')) {
+                    const [s, e] = trip.time_display.split('-').map((x) => x.trim());
+                    const [sh, sm] = s.split(':').map(Number);
+                    const [eh, em] = e.split(':').map(Number);
+                    startMinutes = sh * 60 + sm;
+                    endMinutes = eh * 60 + em;
+                }
+                if (slotMinutes >= startMinutes && slotMinutes < endMinutes) {
+                    return false;
+                }
+            }
+            return true;
+        });
+
+    return dateStr ? filterPastSlots(baseSlots, dateStr) : baseSlots;
 }
 // 1. Key chuyên dùng để hiển thị bản đồ (Map Tiles / Vector Style)
 export function getVietmapMapKey() {
@@ -226,10 +277,13 @@ export default function VietmapBookingDemo({ initialDriverId, fixedTripData }) {
     // Form thông tin khách hàng & đặt xe
     const [customerName, setCustomerName] = useState('');
     const [customerPhone, setCustomerPhone] = useState('');
-    const [pickupDate, setPickupDate] = useState(() => new Date().toISOString().split('T')[0]);
+    const [pickupDate, setPickupDate] = useState(() => {
+        const d = new Date(Date.now() + 30 * 60 * 1000);
+        return getLocalDateString(d);
+    });
     const [pickupTimeStr, setPickupTimeStr] = useState(() => {
         const d = new Date(Date.now() + 30 * 60 * 1000);
-        return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+        return getLocalTimeString(d);
     });
     // Tùy chọn đi 2 chiều & Thời gian chờ (Nhập trước khi tính giá)
     const [isRoundTrip, setIsRoundTrip] = useState(false);
@@ -334,7 +388,7 @@ export default function VietmapBookingDemo({ initialDriverId, fixedTripData }) {
         setScheduleError(null);
         try {
             const url = `${ENV.API_BASE_URL}/drivers/${dId}/schedule?date=${encodeURIComponent(dateStr)}`;
-            const res = await fetch(url);
+            const res = await fetch(url, { cache: 'no-store' });
             if (res.ok) {
                 const json = await res.json();
                 // Bóc tách ApiResponse wrapper { status: 200, success: true, data: { ... } }
@@ -353,7 +407,10 @@ export default function VietmapBookingDemo({ initialDriverId, fixedTripData }) {
 
                 // Khi tài xế chưa có chuyến bận nào hoặc backend chưa tính slots, tự động sinh đầy đủ các mốc giờ khả dụng
                 if (slotsList.length === 0) {
-                    slotsList = calculateAvailableSlots(busyList);
+                    slotsList = calculateAvailableSlots(busyList, dateStr);
+                } else {
+                    // Nếu khách đặt hôm nay, luôn lọc bỏ các mốc giờ đã qua trong quá khứ
+                    slotsList = filterPastSlots(slotsList, dateStr);
                 }
 
                 setScheduleData({
@@ -369,7 +426,7 @@ export default function VietmapBookingDemo({ initialDriverId, fixedTripData }) {
         }
         catch (err) {
             console.warn('Lỗi kết nối API lịch trình tài xế, sử dụng lịch khả dụng mặc định:', err);
-            // Fallback: khi chưa có lịch hoặc lỗi kết nối, tất cả các mốc giờ đều khả dụng
+            // Fallback: khi chưa có lịch hoặc lỗi kết nối, tất cả các mốc giờ từ hiện tại trở đi đều khả dụng
             const fallbackDriver = driversList.find((d) => String(d.id) === String(dId)) || driversList[0] || DRIVERS_LIST[0];
             setScheduleData({
                 driver: {
@@ -381,7 +438,7 @@ export default function VietmapBookingDemo({ initialDriverId, fixedTripData }) {
                 },
                 selected_date: dateStr,
                 busy_trips: [],
-                available_slots: DEFAULT_DAY_SLOTS,
+                available_slots: filterPastSlots(DEFAULT_DAY_SLOTS, dateStr),
             });
         }
         finally {
@@ -394,6 +451,34 @@ export default function VietmapBookingDemo({ initialDriverId, fixedTripData }) {
             fetchDriverSchedule(driverId, pickupDate);
         }
     }, [driverId, pickupDate]);
+
+    // Xử lý khi thay đổi ngày đón: không cho phép ngày quá khứ và tự nâng giờ đón nếu đang ở quá khứ của hôm nay
+    const handlePickupDateChange = (nextDate) => {
+        if (!nextDate) return;
+        const todayStr = getLocalDateString();
+        const safeDate = nextDate < todayStr ? todayStr : nextDate;
+        setPickupDate(safeDate);
+
+        if (isPickupTimeInPast(safeDate, pickupTimeStr)) {
+            const nowPlus30 = new Date(Date.now() + 30 * 60 * 1000);
+            if (getLocalDateString(nowPlus30) === safeDate) {
+                setPickupTimeStr(getLocalTimeString(nowPlus30));
+            } else {
+                const nowPlus5 = new Date(Date.now() + 5 * 60 * 1000);
+                setPickupTimeStr(
+                    getLocalDateString(nowPlus5) === safeDate ? getLocalTimeString(nowPlus5) : '23:59'
+                );
+            }
+        }
+    };
+
+    // Mở popup xem lịch và luôn gọi lại API lấy dữ liệu lịch trình mới nhất
+    const handleOpenScheduleModal = () => {
+        setShowScheduleModal(true);
+        if (driverId && pickupDate) {
+            fetchDriverSchedule(driverId, pickupDate);
+        }
+    };
     // Kiểm tra khung giờ trùng lịch với API schedule
     const getConflictedSlot = () => {
         const busyList = scheduleData?.busy_trips || scheduleData?.busyTrips || [];
@@ -1150,6 +1235,10 @@ export default function VietmapBookingDemo({ initialDriverId, fixedTripData }) {
                     messengerLink,
                     messengerLinked,
                 });
+                // Cập nhật lại lịch tài xế mới nhất ngay sau khi đặt chuyến thành công
+                if (driverId && pickupDate) {
+                    fetchDriverSchedule(driverId, pickupDate);
+                }
             }
             else {
                 throw new Error(responseData?.message || `Server trả về lỗi (HTTP ${response.status})`);
@@ -1158,14 +1247,16 @@ export default function VietmapBookingDemo({ initialDriverId, fixedTripData }) {
         catch (err) {
             console.warn('Lỗi gọi backend 8080, tạo demo code:', err);
             const demoCode = `TAC-${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
-            sessionStorage.setItem(`trip_${demoCode}`, JSON.stringify(payload));
+            sessionStorage.setItem(`trip_${demoCode}`, JSON.stringify({ ...payload, code: demoCode }));
             setBookingMessage({
                 type: 'success',
-                text: `Đã gửi đặt lịch thành công! Mã chuyến: ${demoCode}. Đang chuyển sang trang theo dõi...`,
+                text: `Đặt chuyến thành công! Mã chuyến: ${demoCode}.`,
             });
-            setTimeout(() => {
-                navigate(`/trip/${demoCode}`);
-            }, 1500);
+            setBookingSuccessData({
+                tripCode: demoCode,
+                messengerLink: '',
+                messengerLinked: false,
+            });
         }
         finally {
             setIsSubmittingBooking(false);
@@ -1201,6 +1292,13 @@ export default function VietmapBookingDemo({ initialDriverId, fixedTripData }) {
         }
         if (!pickupTimeStr) {
             setBookingMessage({ type: 'error', text: 'Vui lòng chọn giờ đón' });
+            return;
+        }
+        if (isPickupTimeInPast(pickupDate, pickupTimeStr)) {
+            setBookingMessage({
+                type: 'error',
+                text: 'Không thể đặt giờ đón trong quá khứ. Vui lòng chọn từ giờ hiện tại trở đi hoặc chọn ngày khác.',
+            });
             return;
         }
         // Bắt buộc khách hàng phải chọn hoặc nhập Điểm đón
@@ -1411,7 +1509,7 @@ export default function VietmapBookingDemo({ initialDriverId, fixedTripData }) {
 
               <button
                 type="button"
-                onClick={() => setShowScheduleModal(true)}
+                onClick={handleOpenScheduleModal}
                 className="inline-flex items-center gap-1 text-[11px] font-semibold text-red-400 hover:text-red-300 bg-red-950/70 hover:bg-red-900/80 px-2.5 py-1 rounded-lg border border-red-800/80 transition-all cursor-pointer shadow-sm"
                 title="Bấm để xem chi tiết các khung giờ bận/trống của tài xế"
               >
@@ -1560,6 +1658,9 @@ export default function VietmapBookingDemo({ initialDriverId, fixedTripData }) {
                 const discountVal = appliedCoupon ? appliedCoupon.discountAmount : 0;
                 const finalFare = Math.max(0, routeResult.estimatedPrice - discountVal);
                 const conflicted = getConflictedSlot();
+                const todayLocalStr = getLocalDateString();
+                const currentTimeLocalStr = getLocalTimeString();
+                const isPastTimeSelected = isPickupTimeInPast(pickupDate, pickupTimeStr);
                 const selectedDriver = driversList.find((d) => String(d.id) === String(driverId)) || driversList[0] || DRIVERS_LIST[0];
                 return (<>
                     <div className="p-4 rounded-xl bg-slate-900 border border-red-900/50 space-y-2.5">
@@ -1672,7 +1773,7 @@ export default function VietmapBookingDemo({ initialDriverId, fixedTripData }) {
                         {/* NÚT XEM LỊCH LÁI XE TRỰC TIẾP TẠI KHỐI NGÀY GIỜ */}
                         <button
                           type="button"
-                          onClick={() => setShowScheduleModal(true)}
+                          onClick={handleOpenScheduleModal}
                           className="inline-flex items-center gap-1.5 text-[11px] font-bold text-red-300 hover:text-white bg-red-950/80 hover:bg-red-900 px-2.5 py-1.5 rounded-lg border border-red-700/80 transition-all cursor-pointer shadow-sm"
                           title="Xem lịch chi tiết và chọn khung giờ trống của tài xế"
                         >
@@ -1689,7 +1790,14 @@ export default function VietmapBookingDemo({ initialDriverId, fixedTripData }) {
                           <label className="block text-[11px] font-medium text-slate-300 mb-1">
                             Ngày đón <span className="text-red-500">*</span>
                           </label>
-                          <input type="date" value={pickupDate} onChange={(e) => setPickupDate(e.target.value)} style={{ colorScheme: 'dark' }} className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-slate-100 text-xs focus:outline-none focus:border-red-500 transition-colors [color-scheme:dark] cursor-pointer"/>
+                          <input
+                            type="date"
+                            min={todayLocalStr}
+                            value={pickupDate}
+                            onChange={(e) => handlePickupDateChange(e.target.value)}
+                            style={{ colorScheme: 'dark' }}
+                            className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-slate-100 text-xs focus:outline-none focus:border-red-500 transition-colors [color-scheme:dark] cursor-pointer"
+                          />
                         </div>
 
                         <div>
@@ -1697,7 +1805,11 @@ export default function VietmapBookingDemo({ initialDriverId, fixedTripData }) {
                             <label className="block text-[11px] font-medium text-slate-300">
                               Giờ đón <span className="text-red-500">*</span>
                             </label>
-                            {conflicted ? (
+                            {isPastTimeSelected ? (
+                              <span className="text-[10px] text-rose-400 font-bold flex items-center gap-1 bg-rose-950/70 px-1.5 py-0.5 rounded border border-rose-800/70">
+                                <span>⛔</span> Giờ đã qua
+                              </span>
+                            ) : conflicted ? (
                               <span className="text-[10px] text-amber-400 font-bold flex items-center gap-1 bg-amber-950/60 px-1.5 py-0.5 rounded border border-amber-800/60">
                                 <span>⚠️</span> Trùng lịch lái xe
                               </span>
@@ -1709,9 +1821,13 @@ export default function VietmapBookingDemo({ initialDriverId, fixedTripData }) {
                           </div>
 
                           <div
-                            className={`relative w-full px-3 py-2.5 rounded-xl bg-slate-950 border text-slate-100 text-xs font-mono flex items-center justify-between transition-colors ${conflicted
-                              ? 'border-amber-500 ring-1 ring-amber-500/50'
-                              : 'border-slate-700 focus-within:border-red-500'}`}
+                            className={`relative w-full px-3 py-2.5 rounded-xl bg-slate-950 border text-slate-100 text-xs font-mono flex items-center justify-between transition-colors ${
+                              isPastTimeSelected
+                                ? 'border-rose-500 ring-1 ring-rose-500/50'
+                                : conflicted
+                                  ? 'border-amber-500 ring-1 ring-amber-500/50'
+                                  : 'border-slate-700 focus-within:border-red-500'
+                            }`}
                           >
                             <span>{pickupTimeStr || '08:00'}</span>
                             <svg className="w-4 h-4 text-slate-300 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -1720,6 +1836,7 @@ export default function VietmapBookingDemo({ initialDriverId, fixedTripData }) {
                             <input
                               type="time"
                               lang="vi-VN"
+                              min={pickupDate === todayLocalStr ? currentTimeLocalStr : undefined}
                               value={pickupTimeStr}
                               onChange={(e) => setPickupTimeStr(e.target.value)}
                               onClick={(e) => {
@@ -1734,6 +1851,21 @@ export default function VietmapBookingDemo({ initialDriverId, fixedTripData }) {
                           </div>
                         </div>
                       </div>
+
+                      {/* Cảnh báo nếu chọn giờ quá khứ của hôm nay */}
+                      {isPastTimeSelected && (
+                        <div className="p-2.5 rounded-xl bg-rose-950/70 border border-rose-800 text-rose-300 text-[11px] flex items-start gap-2">
+                          <span className="text-base leading-none">⛔</span>
+                          <div className="flex-1">
+                            <p className="font-bold">
+                              Khung giờ {pickupTimeStr} ({pickupDate}) đã trôi qua!
+                            </p>
+                            <p className="text-[10px] text-rose-200 mt-0.5">
+                              Vui lòng chọn mốc giờ từ hiện tại ({currentTimeLocalStr}) trở đi hoặc chọn ngày đón khác.
+                            </p>
+                          </div>
+                        </div>
+                      )}
 
                       {/* Cảnh báo nếu trùng lịch bận của tài xế */}
                       {conflicted && (
@@ -1881,12 +2013,14 @@ export default function VietmapBookingDemo({ initialDriverId, fixedTripData }) {
                 license_plate: currentDriverStatic.plateNumber,
                 rating: currentDriverStatic.rating,
               };
-              const busyTrips = scheduleData?.busy_trips || scheduleData?.busyTrips || [];
-              let availableSlots = scheduleData?.available_slots || scheduleData?.availableSlots || [];
-              if (availableSlots.length === 0) {
-                availableSlots = calculateAvailableSlots(busyTrips);
-              }
               const displayDate = scheduleData?.selected_date || scheduleData?.selectedDate || pickupDate;
+              const busyTrips = scheduleData?.busy_trips || scheduleData?.busyTrips || [];
+              const rawSlots = scheduleData?.available_slots || scheduleData?.availableSlots;
+              const baseSlots = Array.isArray(rawSlots)
+                ? rawSlots
+                : calculateAvailableSlots(busyTrips, displayDate);
+              const availableSlots = filterPastSlots(baseSlots, displayDate);
+              const isTodayModal = displayDate === getLocalDateString();
 
               // Sinh danh sách 7 ngày tới để người dùng điện thoại đổi ngày chỉ bằng 1 chạm
               const modalDays = [];
@@ -1947,7 +2081,7 @@ export default function VietmapBookingDemo({ initialDriverId, fixedTripData }) {
                               key={d.key}
                               type="button"
                               onClick={() => {
-                                setPickupDate(d.key);
+                                handlePickupDateChange(d.key);
                                 fetchDriverSchedule(driverId, d.key);
                               }}
                               className={`shrink-0 px-2.5 py-1.5 rounded-xl text-center border transition-all cursor-pointer snap-start active:scale-95 ${
@@ -2064,7 +2198,9 @@ export default function VietmapBookingDemo({ initialDriverId, fixedTripData }) {
                         </div>
                       ) : (
                         <p className="text-xs text-slate-400 italic py-3 text-center">
-                          Tất cả các mốc giờ trong ngày đã được đặt kín.
+                          {isTodayModal
+                            ? 'Đã qua các khung giờ đặt xe trong ngày hôm nay hoặc tài xế đã kín lịch. Vui lòng chọn ngày tiếp theo ở phía trên.'
+                            : 'Tất cả các mốc giờ trong ngày đã được đặt kín.'}
                         </p>
                       )}
                     </div>
@@ -2136,9 +2272,10 @@ export default function VietmapBookingDemo({ initialDriverId, fixedTripData }) {
               tripCode={bookingSuccessData.tripCode}
               messengerLink={bookingSuccessData.messengerLink}
               messengerLinked={bookingSuccessData.messengerLinked}
+              priorityMode={true}
             />
 
-            <div className="pt-1 flex flex-col gap-2">
+            <div className="pt-1 flex justify-center">
               <button
                 type="button"
                 onClick={() => {
@@ -2146,10 +2283,10 @@ export default function VietmapBookingDemo({ initialDriverId, fixedTripData }) {
                   setBookingSuccessData(null);
                   navigate(`/trip/${targetCode}`);
                 }}
-                className="w-full py-3 px-4 rounded-xl text-xs sm:text-sm font-bold text-white bg-gradient-to-r from-red-600 via-rose-600 to-red-700 hover:from-red-500 hover:to-rose-500 shadow-lg shadow-red-950/50 transition-all cursor-pointer flex items-center justify-center gap-2 active:scale-[0.98]"
+                className="px-4 py-2 rounded-xl text-xs font-bold text-white bg-gradient-to-r from-red-600 via-rose-600 to-red-700 hover:from-red-500 hover:to-rose-500 shadow-md shadow-red-950/50 transition-all cursor-pointer inline-flex items-center justify-center gap-1.5 active:scale-[0.98]"
               >
                 <span>Theo dõi hành trình chuyến đi</span>
-                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <svg className="w-3.5 h-3.5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M14 5l7 7m0 0l-7 7m7-7H3" />
                 </svg>
               </button>
