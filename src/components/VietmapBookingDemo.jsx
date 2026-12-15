@@ -5,7 +5,7 @@ import '@vietmap/vietmap-gl-js/dist/vietmap-gl.css';
 import { DRIVERS_LIST } from './PricingAndDrivers';
 import { driverService } from '../services/driverService';
 import { discountService } from '../services/discount.service';
-import { webPushService } from '../services/webPush.service';
+import MessengerNotifyCard from './MessengerNotifyCard';
 import { ENV } from '../config/env.config';
 /**
  * Công thức tính cước vận chuyển chuẩn theo yêu cầu:
@@ -311,17 +311,12 @@ export default function VietmapBookingDemo({ initialDriverId, fixedTripData }) {
     const selectedDriver = driversList.find((d) => String(d.id) === String(driverId)) || driversList[0] || DRIVERS_LIST[0];
     // Modal xem lịch của lái xe để tránh trùng giờ
     const [showScheduleModal, setShowScheduleModal] = useState(false);
-    // Modal Soft Prompt xin quyền Web Push Notification
-    const [showPushModal, setShowPushModal] = useState(false);
+    // Dữ liệu modal đặt chuyến thành công
+    const [bookingSuccessData, setBookingSuccessData] = useState(null);
 
-    // Tự động đăng ký Service Worker Web Push trong nền
+    // Khóa cuộn trang nền khi mở popup lịch trình hoặc popup đặt chuyến thành công
     useEffect(() => {
-        webPushService.registerServiceWorker();
-    }, []);
-
-    // Khóa cuộn trang nền khi mở popup lịch trình hoặc popup xin quyền notification
-    useEffect(() => {
-        if (showScheduleModal || showPushModal) {
+        if (showScheduleModal || bookingSuccessData) {
             document.body.style.overflow = 'hidden';
         } else {
             document.body.style.overflow = '';
@@ -329,7 +324,7 @@ export default function VietmapBookingDemo({ initialDriverId, fixedTripData }) {
         return () => {
             document.body.style.overflow = '';
         };
-    }, [showScheduleModal, showPushModal]);
+    }, [showScheduleModal, bookingSuccessData]);
     const [scheduleData, setScheduleData] = useState(null);
     const [isLoadingSchedule, setIsLoadingSchedule] = useState(false);
     const [scheduleError, setScheduleError] = useState(null);
@@ -1027,7 +1022,7 @@ export default function VietmapBookingDemo({ initialDriverId, fixedTripData }) {
         // Không ghi map / không vẽ route trên bản đồ để tiết kiệm request VIETMAP
     }, [fixedTripData]);
     // 5. THỰC THI GỬI ĐẶT LỊCH ĐẾN BACKEND
-    const executeSubmitBooking = async (pushJson = null) => {
+    const executeSubmitBooking = async () => {
         setIsSubmittingBooking(true);
         // Chuẩn hóa định dạng pickupTime theo đúng yyyy-MM-dd'T'HH:mm:ss
         const timeParts = (pickupTimeStr || '08:00').split(':');
@@ -1088,7 +1083,6 @@ export default function VietmapBookingDemo({ initialDriverId, fixedTripData }) {
             travelTime: calculatedTravelTime,
             bufferMinutes: 15,
             note: customNote.trim() || '',
-            pushNotification: pushJson || null,
         };
         console.log(`Sending payload to ${ENV.API_BASE_URL}/bookings:`, JSON.stringify(payload, null, 2));
         try {
@@ -1103,18 +1097,30 @@ export default function VietmapBookingDemo({ initialDriverId, fixedTripData }) {
             }
             catch { }
             if (response.ok) {
-                const tripCode = responseData?.data?.tripCode ||
-                    responseData?.data?.code ||
-                    responseData?.data?.id ||
+                const tripData = responseData?.data || responseData || {};
+                const tripCode = tripData.tripCode ||
+                    tripData.code ||
+                    tripData.id ||
                     responseData?.tripCode ||
                     responseData?.code ||
                     responseData?.id ||
                     `TAC-${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
+                const messengerLink = tripData.messengerLink || '';
+                const messengerLinked = Boolean(tripData.messengerLinked || tripData.hasMessengerLinked);
+
                 setBookingMessage({
                     type: 'success',
-                    text: `Đặt chuyến thành công! Mã chuyến: ${tripCode}. Đang chuyển trang tracking...`,
+                    text: `Đặt chuyến thành công! Mã chuyến: ${tripCode}.`,
                 });
-                sessionStorage.setItem(`trip_${tripCode}`, JSON.stringify(payload));
+                sessionStorage.setItem(
+                    `trip_${tripCode}`,
+                    JSON.stringify({
+                        ...payload,
+                        code: tripCode,
+                        messengerLink,
+                        messengerLinked,
+                    })
+                );
                 try {
                     const localRecord = {
                         tripCode,
@@ -1139,21 +1145,11 @@ export default function VietmapBookingDemo({ initialDriverId, fixedTripData }) {
                     console.warn('Cannot persist booked trip to localStorage:', e);
                 }
 
-                // Bắn notification ngay nếu khách đã cấp quyền
-                if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
-                    try {
-                        new Notification('Trung Anh Car - Đặt chuyến thành công!', {
-                            body: `Mã chuyến: ${tripCode}. Tài xế ${selectedDriver?.name || 'Trung Anh'} sẽ đón bạn đúng giờ!`,
-                            icon: selectedDriver?.avatar || '/favicon.svg',
-                        });
-                    } catch (notifErr) {
-                        console.warn('Notification error:', notifErr);
-                    }
-                }
-
-                setTimeout(() => {
-                    navigate(`/trip/${tripCode}`);
-                }, 1500);
+                setBookingSuccessData({
+                    tripCode,
+                    messengerLink,
+                    messengerLinked,
+                });
             }
             else {
                 throw new Error(responseData?.message || `Server trả về lỗi (HTTP ${response.status})`);
@@ -1221,53 +1217,8 @@ export default function VietmapBookingDemo({ initialDriverId, fixedTripData }) {
             return;
         }
 
-        // LUỒNG PRE-PERMISSION SOFT PROMPT: Nếu trình duyệt chưa cấp quyền (permission === 'default'), hiện modal giải thích trước
-        const isPushSupported = typeof window !== 'undefined' && 'Notification' in window;
-        const shouldAskPush = isPushSupported && Notification.permission === 'default';
-
-        if (shouldAskPush) {
-            setShowPushModal(true);
-            return;
-        }
-
-        // Nếu đã từng cấp quyền từ trước -> lấy chuỗi JSON Web Push gửi cho BE
-        let pushJson = null;
-        if (isPushSupported && Notification.permission === 'granted') {
-            try {
-                pushJson = await webPushService.getSubscriptionJson();
-            } catch (pushErr) {
-                console.warn('Lỗi lấy push subscription:', pushErr);
-            }
-        }
-
         // Tiến hành gửi đặt xe
-        await executeSubmitBooking(pushJson);
-    };
-
-    // Khi khách bấm: "Tôi hiểu rồi, tiếp tục" -> Trình duyệt bật popup thật xin quyền & lấy chuỗi JSON Web Push
-    const handleConfirmPush = async () => {
-        setShowPushModal(false);
-        let pushJson = null;
-        try {
-            if (typeof window !== 'undefined' && 'Notification' in window) {
-                const permission = await Notification.requestPermission();
-                if (permission === 'granted') {
-                    localStorage.setItem('tac_push_enabled', 'true');
-                    // Lấy chuỗi JSON subscription của Web Push gửi cho BE
-                    pushJson = await webPushService.getSubscriptionJson();
-                }
-            }
-        } catch (err) {
-            console.warn('Lỗi requestPermission Notification:', err);
-        }
-        // Gửi đơn đặt xe kèm chuỗi JSON web push (hoặc null nếu khách từ chối trên popup browser)
-        await executeSubmitBooking(pushJson);
-    };
-
-    // Khi khách bấm: "Bỏ qua" -> Vẫn đặt xe bình thường, pushNotification = null
-    const handleSkipPush = async () => {
-        setShowPushModal(false);
-        await executeSubmitBooking(null);
+        await executeSubmitBooking();
     };
     return (<div className="w-full bg-slate-900 border border-slate-800 rounded-3xl p-4 sm:p-6 shadow-2xl relative overflow-hidden">
       {/* Viền Crimson trang trí */}
@@ -1683,6 +1634,11 @@ export default function VietmapBookingDemo({ initialDriverId, fixedTripData }) {
                           Họ và tên <span className="text-red-500">*</span>
                         </label>
                         <input type="text" id="bookingCustomerName" value={customerName} onChange={(e) => setCustomerName(e.target.value)} placeholder="Nhập họ tên" className={`w-full px-3 py-2 rounded-xl bg-slate-900 border text-slate-100 text-xs focus:outline-none transition-all ${!customerName.trim() && bookingMessage?.type === 'error' ? 'border-red-500 ring-1 ring-red-500/50' : 'border-slate-700 focus:border-red-500'}`}/>
+                        {!customerName.trim() && bookingMessage?.type === 'error' && (
+                          <p className="text-red-400 text-[11px] mt-1 font-medium flex items-center gap-1 animate-fadeIn">
+                            <span>⚠️</span> Vui lòng nhập họ và tên
+                          </p>
+                        )}
                       </div>
 
                       <div>
@@ -1690,6 +1646,16 @@ export default function VietmapBookingDemo({ initialDriverId, fixedTripData }) {
                           Số điện thoại <span className="text-red-500">*</span>
                         </label>
                         <input type="tel" id="bookingCustomerPhone" value={customerPhone} onChange={(e) => setCustomerPhone(e.target.value)} placeholder="Nhập SĐT" className={`w-full px-3 py-2 rounded-xl bg-slate-900 border text-slate-100 text-xs focus:outline-none transition-all ${!customerPhone.trim() && bookingMessage?.type === 'error' ? 'border-red-500 ring-1 ring-red-500/50' : 'border-slate-700 focus:border-red-500'}`}/>
+                        {!customerPhone.trim() && bookingMessage?.type === 'error' && (
+                          <p className="text-red-400 text-[11px] mt-1 font-medium flex items-center gap-1 animate-fadeIn">
+                            <span>⚠️</span> Vui lòng nhập số điện thoại
+                          </p>
+                        )}
+                        {customerPhone.trim() && !/^(0|\+84)(3|5|7|8|9)[0-9]{8}$/.test(customerPhone.replace(/\s+/g, '')) && bookingMessage?.type === 'error' && (
+                          <p className="text-red-400 text-[11px] mt-1 font-medium flex items-center gap-1 animate-fadeIn">
+                            <span>⚠️</span> Số điện thoại chưa đúng định dạng
+                          </p>
+                        )}
                       </div>
                     </div>
 
@@ -1742,9 +1708,30 @@ export default function VietmapBookingDemo({ initialDriverId, fixedTripData }) {
                             )}
                           </div>
 
-                          <input type="time" value={pickupTimeStr} onChange={(e) => setPickupTimeStr(e.target.value)} style={{ colorScheme: 'dark' }} className={`w-full px-3 py-2.5 rounded-xl bg-slate-950 border text-slate-100 text-xs font-mono focus:outline-none transition-colors [color-scheme:dark] cursor-pointer ${conflicted
-                          ? 'border-amber-500 ring-1 ring-amber-500/50'
-                          : 'border-slate-700 focus:border-red-500'}`}/>
+                          <div
+                            className={`relative w-full px-3 py-2.5 rounded-xl bg-slate-950 border text-slate-100 text-xs font-mono flex items-center justify-between transition-colors ${conflicted
+                              ? 'border-amber-500 ring-1 ring-amber-500/50'
+                              : 'border-slate-700 focus-within:border-red-500'}`}
+                          >
+                            <span>{pickupTimeStr || '08:00'}</span>
+                            <svg className="w-4 h-4 text-slate-300 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                            </svg>
+                            <input
+                              type="time"
+                              lang="vi-VN"
+                              value={pickupTimeStr}
+                              onChange={(e) => setPickupTimeStr(e.target.value)}
+                              onClick={(e) => {
+                                try {
+                                  e.currentTarget.showPicker?.();
+                                } catch { }
+                              }}
+                              style={{ colorScheme: 'dark' }}
+                              className="absolute inset-0 w-full h-full opacity-0 cursor-pointer [color-scheme:dark]"
+                              aria-label="Giờ đón (24h)"
+                            />
+                          </div>
                         </div>
                       </div>
 
@@ -1857,78 +1844,6 @@ export default function VietmapBookingDemo({ initialDriverId, fixedTripData }) {
         </div>
       </div>
 
-
-      {/* MODAL SOFT PROMPT WEB PUSH NOTIFICATION (GIẢI THÍCH TRƯỚC ĐỂ ĐẠT 90% TỶ LỆ CHO PHÉP) */}
-      {showPushModal && typeof document !== 'undefined' && createPortal(
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-3.5 sm:p-4 bg-slate-950/85 backdrop-blur-md animate-fade-in">
-          {/* Lớp nền click để bỏ qua */}
-          <div className="fixed inset-0" onClick={handleSkipPush} />
-
-          <div className="bg-slate-900 border border-slate-700/90 rounded-3xl max-w-md w-full p-6 sm:p-7 shadow-2xl relative z-10 text-center overflow-hidden">
-            {/* Viền đỏ VinFast trên đỉnh */}
-            <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-red-600 via-rose-500 to-red-700" />
-
-            {/* Nút đóng góc phải */}
-            <button
-              type="button"
-              onClick={handleSkipPush}
-              className="absolute top-4 right-4 w-8 h-8 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white flex items-center justify-center cursor-pointer transition-all border border-slate-700/50"
-              title="Bỏ qua"
-            >
-              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-              </svg>
-            </button>
-
-            {/* Icon chuông thông báo hiệu ứng sóng âm thanh */}
-            <div className="mx-auto w-18 h-18 rounded-3xl bg-gradient-to-br from-red-500/20 via-rose-500/10 to-amber-500/20 border border-red-500/40 flex items-center justify-center relative mb-5 shadow-lg shadow-red-950/40">
-              <span className="animate-ping absolute inline-flex h-12 w-12 rounded-full bg-red-400 opacity-30"></span>
-              <svg className="w-9 h-9 text-red-500 relative z-10 animate-pulse" fill="currentColor" viewBox="0 0 20 20">
-                <path d="M10 2a6 6 0 00-6 6v3.586l-.707.707A1 1 0 004 14h12a1 1 0 00.707-1.707L16 11.586V8a6 6 0 00-6-6zM10 18a3 3 0 01-3-3h6a3 3 0 01-3 3z" />
-              </svg>
-            </div>
-
-            {/* Tiêu đề & Nội dung chuẩn theo yêu cầu */}
-            <h3 className="text-lg sm:text-xl font-extrabold text-white mb-2 tracking-tight">
-              Bật thông báo chuyến xe
-            </h3>
-            <p className="text-xs sm:text-sm text-slate-300 leading-relaxed mb-4">
-              Để nhận thông báo khi tài xế <span className="font-bold text-red-400">{selectedDriver?.name || 'Trung Anh'}</span> tới đón, vui lòng bấm <span className="font-bold text-white bg-slate-800 px-1.5 py-0.5 rounded border border-slate-700">&quot;Cho phép&quot;</span> trình duyệt gửi thông báo chuyến đi đến bạn!
-            </p>
-
-            {/* Cam kết tiện ích & không spam */}
-            <div className="p-3 rounded-2xl bg-slate-950/80 border border-slate-800 text-[11px] text-slate-400 mb-6 text-left space-y-1.5">
-              <p className="flex items-center gap-2 text-emerald-400 font-medium">
-                <svg className="w-4 h-4 shrink-0 text-emerald-400" fill="currentColor" viewBox="0 0 20 20">
-                  <path fillRule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clipRule="evenodd" />
-                </svg>
-                <span>Nhận thông báo khi xe chuẩn bị đến đón bạn (không lo lỡ chuyến)</span>
-              </p>
-              <p className="flex items-center gap-2 text-slate-400">
-                <svg className="w-4 h-4 shrink-0 text-slate-500" fill="currentColor" viewBox="0 0 20 20">
-                  <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clipRule="evenodd" />
-                </svg>
-                <span>Không spam quảng cáo • Tắt bất cứ lúc nào</span>
-              </p>
-            </div>
-
-            {/* 2 Nút hành động */}
-            <div className="space-y-2.5">
-              <button
-                type="button"
-                onClick={handleConfirmPush}
-                className="w-full py-3 px-4 rounded-xl text-xs sm:text-sm font-bold text-white bg-gradient-to-r from-red-600 via-rose-600 to-red-700 hover:from-red-500 hover:to-rose-500 shadow-xl shadow-red-900/50 transition-all cursor-pointer flex items-center justify-center gap-2 active:scale-98"
-              >
-                <span>Tôi hiểu rồi, tiếp tục</span>
-                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M14 5l7 7m0 0l-7 7m7-7H3" />
-                </svg>
-              </button>
-            </div>
-          </div>
-        </div>,
-        document.body
-      )}
 
       {/* MODAL XEM LỊCH HOẠT ĐỘNG CỦA LÁI XE (TỐI ƯU CỰC MẠNH CHO ĐIỆN THOẠI & TOUCH-FRIENDLY) */}
       {showScheduleModal && typeof document !== 'undefined' && createPortal(
@@ -2176,6 +2091,69 @@ export default function VietmapBookingDemo({ initialDriverId, fixedTripData }) {
                 </>
               );
             })()}
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {/* MODAL ĐẶT CHUYẾN THÀNH CÔNG + NÚT CHUYỂN HƯỚNG MESSENGER & THEO DÕI CHUYẾN ĐI */}
+      {bookingSuccessData && typeof document !== 'undefined' && createPortal(
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-3.5 sm:p-4 bg-slate-950/85 backdrop-blur-md animate-fade-in">
+          <div className="fixed inset-0" onClick={() => setBookingSuccessData(null)} />
+
+          <div className="bg-slate-900 border border-slate-700/90 rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl relative z-10 overflow-hidden space-y-4">
+            <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-emerald-500 via-teal-400 to-emerald-600" />
+
+            <button
+              type="button"
+              onClick={() => setBookingSuccessData(null)}
+              className="absolute top-3.5 right-3.5 w-8 h-8 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white flex items-center justify-center cursor-pointer transition-all border border-slate-700/50"
+              title="Đóng"
+            >
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+              </svg>
+            </button>
+
+            <div className="text-center pt-1">
+              <div className="mx-auto w-14 h-14 rounded-2xl bg-emerald-500/15 border border-emerald-500/40 flex items-center justify-center mb-3 shadow-lg shadow-emerald-950/40">
+                <svg className="w-8 h-8 text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" />
+                </svg>
+              </div>
+              <h3 className="text-lg sm:text-xl font-extrabold text-white tracking-tight">
+                Đặt chuyến thành công!
+              </h3>
+              <p className="text-xs sm:text-sm text-slate-300 mt-1">
+                Mã chuyến của bạn:{' '}
+                <span className="font-mono font-bold text-red-400 bg-red-950/70 px-2 py-0.5 rounded border border-red-800/60">
+                  #{bookingSuccessData.tripCode}
+                </span>
+              </p>
+            </div>
+
+            <MessengerNotifyCard
+              tripCode={bookingSuccessData.tripCode}
+              messengerLink={bookingSuccessData.messengerLink}
+              messengerLinked={bookingSuccessData.messengerLinked}
+            />
+
+            <div className="pt-1 flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const targetCode = bookingSuccessData.tripCode;
+                  setBookingSuccessData(null);
+                  navigate(`/trip/${targetCode}`);
+                }}
+                className="w-full py-3 px-4 rounded-xl text-xs sm:text-sm font-bold text-white bg-gradient-to-r from-red-600 via-rose-600 to-red-700 hover:from-red-500 hover:to-rose-500 shadow-lg shadow-red-950/50 transition-all cursor-pointer flex items-center justify-center gap-2 active:scale-[0.98]"
+              >
+                <span>Theo dõi hành trình chuyến đi</span>
+                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M14 5l7 7m0 0l-7 7m7-7H3" />
+                </svg>
+              </button>
+            </div>
           </div>
         </div>,
         document.body

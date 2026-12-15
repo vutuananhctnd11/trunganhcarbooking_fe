@@ -181,7 +181,7 @@ export default function DriverAuthModal({ isOpen, onClose, onLoginSuccess }) {
           </div>)}
 
         {/* FORM ĐĂNG NHẬP */}
-        {activeTab === 'LOGIN' && (<form onSubmit={handleLogin} className="p-6 space-y-4">
+        {activeTab === 'LOGIN' && (<form onSubmit={handleLogin} noValidate className="p-6 space-y-4">
             {/* Nút 1-Click Test Tài khoản Mẫu có sẵn Token */}
             <div className="p-3 rounded-xl bg-gradient-to-r from-red-950/40 via-slate-900 to-amber-950/30 border border-red-900/40 flex items-center justify-between gap-3">
               <div className="min-w-0">
@@ -226,7 +226,7 @@ export default function DriverAuthModal({ isOpen, onClose, onLoginSuccess }) {
           </form>)}
 
         {/* FORM ĐĂNG KÝ TÀI XẾ */}
-        {activeTab === 'REGISTER' && (<form onSubmit={handleRegister} className="p-6 space-y-3.5">
+        {activeTab === 'REGISTER' && (<form onSubmit={handleRegister} noValidate className="p-6 space-y-3.5">
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1">
                 Họ và tên tài xế

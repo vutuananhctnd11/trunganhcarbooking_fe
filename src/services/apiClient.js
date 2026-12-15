@@ -75,6 +75,28 @@ export class ApiClient {
         });
         return this.handleResponse(response);
     }
+    async upload(endpoint, formData, params, options) {
+        const url = this.buildUrl(endpoint, params);
+        const headers = new Headers(options?.headers);
+        const token = this.getAuthToken();
+        if (token && !headers.has('Authorization')) {
+            headers.set('Authorization', `Bearer ${token}`);
+        }
+        if (token && !headers.has('accessToken')) {
+            headers.set('accessToken', token);
+        }
+        if (token && !headers.has('token')) {
+            headers.set('token', token);
+        }
+        // Không set 'Content-Type': 'application/json' để fetch tự tạo multipart/form-data kèm boundary
+        const response = await fetch(url, {
+            ...options,
+            method: 'POST',
+            headers,
+            body: formData,
+        });
+        return this.handleResponse(response);
+    }
     async put(endpoint, body, options) {
         const url = this.buildUrl(endpoint);
         const headers = this.buildHeaders(options?.headers);

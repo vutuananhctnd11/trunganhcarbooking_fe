@@ -26,6 +26,9 @@ export default function AdminDashboardPage() {
     // State Modal Thêm / Sửa Tài Xế
     const [isDriverModalOpen, setIsDriverModalOpen] = useState(false);
     const [editingDriver, setEditingDriver] = useState(null);
+    const [driverAvatarFile, setDriverAvatarFile] = useState(null);
+    const [driverAvatarPreview, setDriverAvatarPreview] = useState('');
+    const [isUploadingDriverAvatar, setIsUploadingDriverAvatar] = useState(false);
     const [driverForm, setDriverForm] = useState({
         fullName: '',
         phone: '',
@@ -35,6 +38,8 @@ export default function AdminDashboardPage() {
         seatCount: 5,
         experienceYears: 5,
         avatarUrl: '',
+        telegramChatId: '',
+        rating: 5.0,
         isActive: true,
     });
 
@@ -82,6 +87,9 @@ export default function AdminDashboardPage() {
     // State Modal Thêm / Sửa Banner
     const [isBannerModalOpen, setIsBannerModalOpen] = useState(false);
     const [editingBanner, setEditingBanner] = useState(null);
+    const [bannerImageFile, setBannerImageFile] = useState(null);
+    const [bannerImagePreview, setBannerImagePreview] = useState('');
+    const [isUploadingBannerImage, setIsUploadingBannerImage] = useState(false);
     const [bannerForm, setBannerForm] = useState({
         title: '',
         tagline: '',
@@ -93,6 +101,8 @@ export default function AdminDashboardPage() {
         displayOrder: 1,
         status: 'ACTIVE',
         isGraphicBanner: true,
+        startAt: '2026-11-01T00:00:00',
+        endAt: '2026-12-31T23:59:59',
     });
 
     // State Tra cứu đơn hàng
@@ -138,52 +148,96 @@ export default function AdminDashboardPage() {
     // HANDLERS TÀI XẾ
     // ==========================================
     const handleOpenDriverModal = (driver = null) => {
+        setDriverAvatarFile(null);
         if (driver) {
             setEditingDriver(driver);
+            setDriverAvatarPreview(driver.avatarUrl || '');
             setDriverForm({
                 fullName: driver.fullName || '',
                 phone: driver.phone || '',
                 licensePlate: driver.licensePlate || '',
                 vehicleModel: driver.vehicleModel || 'VinFast Limo Green (VF e34)',
-                vehicleColor: driver.vehicleColor || '🔴 Đỏ Crimson',
+                vehicleColor: driver.vehicleColor || '🔴 Đỏ Crimson (Đỏ đô ánh kim)',
                 seatCount: driver.seatCount || 5,
                 experienceYears: driver.experienceYears || 5,
                 avatarUrl: driver.avatarUrl || '',
+                telegramChatId: driver.telegramChatId || '',
+                rating: driver.rating || 5.0,
                 isActive: driver.isActive !== undefined ? driver.isActive : true,
             });
         } else {
             setEditingDriver(null);
+            setDriverAvatarPreview('');
             setDriverForm({
                 fullName: '',
                 phone: '',
                 licensePlate: '',
                 vehicleModel: 'VinFast Limo Green (VF e34)',
-                vehicleColor: '🔴 Đỏ Crimson',
+                vehicleColor: '🔴 Đỏ Crimson (Đỏ đô ánh kim)',
                 seatCount: 5,
                 experienceYears: 5,
-                avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150',
+                avatarUrl: '',
+                telegramChatId: '',
+                rating: 5.0,
                 isActive: true,
             });
         }
         setIsDriverModalOpen(true);
     };
 
+    const handleDriverAvatarChange = (e) => {
+        const file = e.target.files?.[0];
+        if (file) {
+            setDriverAvatarFile(file);
+            setDriverAvatarPreview(URL.createObjectURL(file));
+        }
+    };
+
     const handleSaveDriver = async (e) => {
         e.preventDefault();
-        if (editingDriver) {
-            const res = await adminService.updateDriver(editingDriver.id, driverForm);
-            if (res.success) {
-                showToast(`Đã cập nhật tài xế ${driverForm.fullName}`);
+        setIsLoading(true);
+        try {
+            let finalAvatarUrl = driverForm.avatarUrl;
+            // Gọi API đẩy ảnh lên Cloudinary trước khi tạo hoặc cập nhật tài xế
+            if (driverAvatarFile) {
+                setIsUploadingDriverAvatar(true);
+                showToast('Đang tải ảnh đại diện lên Cloudinary...');
+                const uploadRes = await adminService.uploadImage(driverAvatarFile, 'drivers');
+                if (uploadRes?.url) {
+                    finalAvatarUrl = uploadRes.url;
+                }
+                setIsUploadingDriverAvatar(false);
             }
-        } else {
-            const res = await adminService.createDriver(driverForm);
-            if (res.success) {
-                showToast(`Đã thêm mới tài xế ${driverForm.fullName}`);
+
+            const payload = {
+                ...driverForm,
+                avatarUrl: finalAvatarUrl,
+            };
+
+            if (editingDriver) {
+                const res = await adminService.updateDriver(editingDriver.id, payload);
+                if (res.success) {
+                    showToast(`Đã cập nhật tài xế ${payload.fullName}`);
+                } else {
+                    showToast(res.message || 'Lỗi cập nhật tài xế');
+                }
+            } else {
+                const res = await adminService.createDriver(payload);
+                if (res.success) {
+                    showToast(`Đã thêm mới tài xế ${payload.fullName}`);
+                } else {
+                    showToast(res.message || 'Lỗi tạo tài xế');
+                }
             }
+            setIsDriverModalOpen(false);
+            const updated = await adminService.getDrivers();
+            setDrivers(updated);
+        } catch (err) {
+            showToast(err.message || 'Lỗi xử lý tài xế');
+        } finally {
+            setIsLoading(false);
+            setIsUploadingDriverAvatar(false);
         }
-        setIsDriverModalOpen(false);
-        const updated = await adminService.getDrivers();
-        setDrivers(updated);
     };
 
     const handleDeleteDriver = async (id, name) => {
@@ -195,27 +249,31 @@ export default function AdminDashboardPage() {
         }
     };
 
+    const handleToggleDriverStatus = async (id, name, currentActive) => {
+        const nextStatus = !currentActive;
+        const res = await adminService.toggleDriverActive(id, nextStatus);
+        if (res.success) {
+            showToast(nextStatus ? `Đã kích hoạt tài xế "${name}"` : `Đã tạm ngưng tài xế "${name}"`);
+            const updated = await adminService.getDrivers();
+            setDrivers(updated);
+        } else {
+            showToast(res.message || 'Lỗi cập nhật trạng thái');
+        }
+    };
+
     const handleApproveDriver = async (id, name) => {
-        await adminService.approveDriver(id);
-        showToast(`Đã phê duyệt tài xế "${name}" thành công!`);
-        const updated = await adminService.getDrivers();
-        setDrivers(updated);
+        await handleToggleDriverStatus(id, name, false);
     };
 
     const handleOpenRejectModal = (id) => {
-        setRejectingDriverId(id);
-        setRejectReason('Giấy tờ xe chưa hợp lệ hoặc thiếu chứng nhận lái xe');
-        setIsRejectModalOpen(true);
+        const driver = drivers.find((d) => d.id === id);
+        if (driver) {
+            handleToggleDriverStatus(id, driver.fullName, true);
+        }
     };
 
     const handleConfirmReject = async () => {
-        if (rejectingDriverId) {
-            await adminService.rejectDriver(rejectingDriverId, rejectReason);
-            showToast('Đã từ chối tài xế kèm lý do.');
-            setIsRejectModalOpen(false);
-            const updated = await adminService.getDrivers();
-            setDrivers(updated);
-        }
+        setIsRejectModalOpen(false);
     };
 
     // ==========================================
@@ -357,8 +415,10 @@ export default function AdminDashboardPage() {
     // HANDLERS BANNERS
     // ==========================================
     const handleOpenBannerModal = (item = null) => {
+        setBannerImageFile(null);
         if (item) {
             setEditingBanner(item);
+            setBannerImagePreview(item.image || '');
             setBannerForm({
                 title: item.title || '',
                 tagline: item.tagline || '',
@@ -370,37 +430,83 @@ export default function AdminDashboardPage() {
                 displayOrder: item.displayOrder || 1,
                 status: item.status || 'ACTIVE',
                 isGraphicBanner: item.isGraphicBanner !== undefined ? item.isGraphicBanner : true,
+                startAt: item.startAt || '2026-11-01T00:00:00',
+                endAt: item.endAt || '2026-12-31T23:59:59',
             });
         } else {
             setEditingBanner(null);
+            setBannerImagePreview('');
             setBannerForm({
                 title: '',
                 tagline: '',
                 badge: 'HOT DEAL 900K',
-                image: 'https://res.cloudinary.com/dzueehiwb/image/upload/v1793693693/banner_vinfast_limo_red.png',
+                image: 'https://res.cloudinary.com/dzueehiwb/image/upload/v1793693689/banner_truc_ninh_noi_bai_zwoaat.png',
                 alt: 'Banner xe VinFast',
                 actionText: 'Đặt xe ngay',
                 actionUrl: '/#booking-trip-info',
                 displayOrder: banners.length + 1,
                 status: 'ACTIVE',
                 isGraphicBanner: true,
+                startAt: '2026-11-01T00:00:00',
+                endAt: '2026-12-31T23:59:59',
             });
         }
         setIsBannerModalOpen(true);
     };
 
+    const handleBannerImageChange = (e) => {
+        const file = e.target.files?.[0];
+        if (file) {
+            setBannerImageFile(file);
+            setBannerImagePreview(URL.createObjectURL(file));
+        }
+    };
+
     const handleSaveBanner = async (e) => {
         e.preventDefault();
-        if (editingBanner) {
-            await adminService.updateBanner(editingBanner.id, bannerForm);
-            showToast(`Đã cập nhật banner "${bannerForm.title}"`);
-        } else {
-            await adminService.createBanner(bannerForm);
-            showToast(`Đã tạo banner mới "${bannerForm.title}"`);
+        setIsLoading(true);
+        try {
+            let finalImage = bannerForm.image;
+            // Gọi API tải ảnh lên Cloudinary trước khi tạo hoặc cập nhật banner
+            if (bannerImageFile) {
+                setIsUploadingBannerImage(true);
+                showToast('Đang tải ảnh banner lên Cloudinary...');
+                const uploadRes = await adminService.uploadImage(bannerImageFile, 'banners');
+                if (uploadRes?.url) {
+                    finalImage = uploadRes.url;
+                }
+                setIsUploadingBannerImage(false);
+            }
+
+            const payload = {
+                ...bannerForm,
+                image: finalImage,
+            };
+
+            if (editingBanner) {
+                const res = await adminService.updateBanner(editingBanner.id, payload);
+                if (res.success) {
+                    showToast(`Đã cập nhật banner "${payload.title}"`);
+                } else {
+                    showToast(res.message || 'Lỗi cập nhật banner');
+                }
+            } else {
+                const res = await adminService.createBanner(payload);
+                if (res.success) {
+                    showToast(`Đã tạo banner mới "${payload.title}"`);
+                } else {
+                    showToast(res.message || 'Lỗi tạo banner');
+                }
+            }
+            setIsBannerModalOpen(false);
+            const updated = await adminService.getBanners();
+            setBanners(updated);
+        } catch (err) {
+            showToast(err.message || 'Lỗi xử lý banner');
+        } finally {
+            setIsLoading(false);
+            setIsUploadingBannerImage(false);
         }
-        setIsBannerModalOpen(false);
-        const updated = await adminService.getBanners();
-        setBanners(updated);
     };
 
     const handleDeleteBanner = async (id, title) => {
@@ -431,12 +537,10 @@ export default function AdminDashboardPage() {
 
     // Lọc danh sách tài xế theo tab filter
     const filteredDrivers = drivers.filter((d) => {
-        if (driverFilter === 'PENDING') return d.approvalStatus === 'PENDING';
-        if (driverFilter === 'APPROVED') return d.approvalStatus === 'APPROVED';
+        if (driverFilter === 'ACTIVE') return d.isActive === true;
+        if (driverFilter === 'INACTIVE') return d.isActive === false;
         return true;
     });
-
-    const pendingCount = drivers.filter((d) => d.approvalStatus === 'PENDING').length;
 
     return (
         <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans selection:bg-red-500 selection:text-white">
@@ -642,7 +746,7 @@ export default function AdminDashboardPage() {
                 {activeTab === 'DRIVERS' && (
                     <div className="space-y-4">
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                            <div className="flex items-center gap-2">
+                            <div className="flex items-center gap-1.5">
                                 <button
                                     type="button"
                                     onClick={() => setDriverFilter('ALL')}
@@ -656,30 +760,31 @@ export default function AdminDashboardPage() {
                                 </button>
                                 <button
                                     type="button"
-                                    onClick={() => setDriverFilter('PENDING')}
+                                    onClick={() => setDriverFilter('ACTIVE')}
                                     className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
-                                        driverFilter === 'PENDING'
-                                            ? 'bg-amber-600 text-white'
-                                            : 'bg-slate-900 text-slate-400 hover:text-white border border-slate-800'
-                                    }`}
-                                >
-                                    <span>Chờ duyệt</span>
-                                    {pendingCount > 0 && (
-                                        <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-red-600 text-white font-extrabold">
-                                            {pendingCount}
-                                        </span>
-                                    )}
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={() => setDriverFilter('APPROVED')}
-                                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                                        driverFilter === 'APPROVED'
+                                        driverFilter === 'ACTIVE'
                                             ? 'bg-emerald-600 text-white'
                                             : 'bg-slate-900 text-slate-400 hover:text-white border border-slate-800'
                                     }`}
                                 >
-                                    Đã duyệt ({drivers.filter((d) => d.approvalStatus === 'APPROVED').length})
+                                    <span>Đang hoạt động</span>
+                                    <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-emerald-950 text-emerald-300 font-extrabold border border-emerald-700">
+                                        {drivers.filter((d) => d.isActive).length}
+                                    </span>
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setDriverFilter('INACTIVE')}
+                                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+                                        driverFilter === 'INACTIVE'
+                                            ? 'bg-amber-600 text-white'
+                                            : 'bg-slate-900 text-slate-400 hover:text-white border border-slate-800'
+                                    }`}
+                                >
+                                    <span>Tạm ngưng</span>
+                                    <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-amber-950 text-amber-300 font-extrabold border border-amber-700">
+                                        {drivers.filter((d) => !d.isActive).length}
+                                    </span>
                                 </button>
                             </div>
 
@@ -691,22 +796,20 @@ export default function AdminDashboardPage() {
                                 <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M12 4v16m8-8H4" />
                                 </svg>
-                                <span>Thêm Tài Xế Mới (API 5.6)</span>
+                                <span>Thêm Tài Xế Mới (API 4.2)</span>
                             </button>
                         </div>
 
                         {/* DANH SÁCH TÀI XẾ (RESPONSIVE CARDS & TABLE) */}
                         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
                             {filteredDrivers.map((driver) => {
-                                const isPending = driver.approvalStatus === 'PENDING';
-                                const isApproved = driver.approvalStatus === 'APPROVED';
                                 return (
                                     <div
                                         key={driver.id}
                                         className={`p-4 rounded-2xl border transition-all duration-200 relative bg-slate-900/90 shadow-lg ${
-                                            isPending
-                                                ? 'border-amber-600/80 bg-gradient-to-b from-amber-950/30 to-slate-900'
-                                                : 'border-slate-800 hover:border-slate-700'
+                                            driver.isActive
+                                                ? 'border-slate-800 hover:border-slate-700'
+                                                : 'border-amber-600/60 bg-gradient-to-b from-amber-950/20 to-slate-900'
                                         }`}
                                     >
                                         <div className="flex items-start justify-between gap-3">
@@ -724,26 +827,23 @@ export default function AdminDashboardPage() {
                                                 </div>
                                             </div>
 
-                                            {isPending ? (
-                                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-400 border border-amber-500/50 shrink-0 animate-pulse">
-                                                    Chờ duyệt
-                                                </span>
-                                            ) : isApproved ? (
-                                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/50 shrink-0">
-                                                    Đã duyệt
+                                            {driver.isActive ? (
+                                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/50 shrink-0 flex items-center gap-1">
+                                                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                                                    <span>Hoạt động</span>
                                                 </span>
                                             ) : (
-                                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/20 text-rose-400 border border-rose-500/50 shrink-0">
-                                                    Từ chối
+                                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-400 border border-amber-500/50 shrink-0">
+                                                    Tạm dừng
                                                 </span>
                                             )}
                                         </div>
 
                                         <div className="my-3 py-2.5 border-y border-slate-800/80 grid grid-cols-2 gap-2 text-xs">
                                             <div>
-                                                <span className="text-slate-400 block text-[11px]">Dòng xe:</span>
+                                                <span className="text-slate-400 block text-[11px]">Dòng xe & Màu:</span>
                                                 <span className="font-semibold text-white truncate block">
-                                                    {driver.vehicleModel || 'VinFast Limo'}
+                                                    {driver.vehicleModel || 'VinFast Limo'} {driver.vehicleColor ? `• ${driver.vehicleColor}` : ''}
                                                 </span>
                                             </div>
                                             <div>
@@ -766,41 +866,35 @@ export default function AdminDashboardPage() {
 
                                         {/* NÚT THAO TÁC DUYỆT / SỬA / XÓA */}
                                         <div className="flex items-center justify-between gap-1.5 pt-1">
-                                            {isPending ? (
-                                                <div className="flex items-center gap-1.5 w-full">
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => handleApproveDriver(driver.id, driver.fullName)}
-                                                        className="flex-1 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs transition-all shadow-md active:scale-95 cursor-pointer"
-                                                    >
-                                                        Duyệt tài xế (API 5.3)
-                                                    </button>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => handleOpenRejectModal(driver.id)}
-                                                        className="py-1.5 px-3 rounded-xl bg-rose-950/80 hover:bg-rose-900 text-rose-300 font-bold text-xs border border-rose-800 transition-all active:scale-95 cursor-pointer"
-                                                    >
-                                                        Từ chối
-                                                    </button>
-                                                </div>
-                                            ) : (
-                                                <>
+                                            <div className="flex items-center justify-between gap-1.5 w-full">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleToggleDriverStatus(driver.id, driver.fullName, driver.isActive)}
+                                                    className={`py-1.5 px-2.5 rounded-lg text-xs font-bold transition-all shadow-md cursor-pointer ${
+                                                        driver.isActive
+                                                            ? 'bg-amber-950/80 hover:bg-amber-900 text-amber-300 border border-amber-800'
+                                                            : 'bg-emerald-950/80 hover:bg-emerald-900 text-emerald-300 border border-emerald-800'
+                                                    }`}
+                                                >
+                                                    {driver.isActive ? 'Tạm ngưng' : 'Kích hoạt'}
+                                                </button>
+                                                <div className="flex items-center gap-1.5">
                                                     <button
                                                         type="button"
                                                         onClick={() => handleOpenDriverModal(driver)}
                                                         className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition-all border border-slate-700 cursor-pointer"
                                                     >
-                                                        Sửa (PUT 5.7)
+                                                        Sửa
                                                     </button>
                                                     <button
                                                         type="button"
                                                         onClick={() => handleDeleteDriver(driver.id, driver.fullName)}
                                                         className="px-3 py-1.5 rounded-lg bg-red-950/60 hover:bg-red-900 text-red-400 text-xs font-semibold transition-all border border-red-900/60 cursor-pointer"
                                                     >
-                                                        Xóa (DEL 5.9)
+                                                        Xóa
                                                     </button>
-                                                </>
-                                            )}
+                                                </div>
+                                            </div>
                                         </div>
                                     </div>
                                 );
@@ -1166,14 +1260,64 @@ export default function AdminDashboardPage() {
                             </div>
 
                             <div>
-                                <label className="block text-slate-400 mb-1 font-semibold">URL Ảnh đại diện (Avatar)</label>
-                                <input
-                                    type="url"
-                                    value={driverForm.avatarUrl}
-                                    onChange={(e) => setDriverForm({ ...driverForm, avatarUrl: e.target.value })}
-                                    placeholder="https://..."
-                                    className="w-full px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs focus:outline-none focus:border-red-500"
-                                />
+                                <label className="block text-slate-400 mb-1 font-semibold">Ảnh đại diện tài xế (Cloudinary)</label>
+                                <div className="flex items-center gap-3">
+                                    {(driverAvatarPreview || driverForm.avatarUrl) ? (
+                                        <img
+                                            src={driverAvatarPreview || driverForm.avatarUrl}
+                                            alt="Preview"
+                                            className="w-14 h-14 rounded-xl object-cover border-2 border-red-500 shadow-md shrink-0"
+                                        />
+                                    ) : (
+                                        <div className="w-14 h-14 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-center text-slate-600 text-xs shrink-0">
+                                            Chưa có ảnh
+                                        </div>
+                                    )}
+                                    <div className="flex-1 space-y-1.5">
+                                        <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-red-950/80 hover:bg-red-900/90 text-red-300 font-bold text-xs border border-red-800/80 cursor-pointer transition-all active:scale-95 shadow-md">
+                                            <svg className="w-4 h-4 text-red-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+                                            </svg>
+                                            <span>Chọn tệp ảnh từ máy (Cloudinary)</span>
+                                            <input
+                                                type="file"
+                                                accept="image/*"
+                                                onChange={handleDriverAvatarChange}
+                                                className="hidden"
+                                            />
+                                        </label>
+                                        <input
+                                            type="url"
+                                            value={driverForm.avatarUrl}
+                                            onChange={(e) => setDriverForm({ ...driverForm, avatarUrl: e.target.value })}
+                                            placeholder="Hoặc nhập trực tiếp URL ảnh..."
+                                            className="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-white text-[11px] focus:outline-none focus:border-red-500"
+                                        />
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-3">
+                                <div>
+                                    <label className="block text-slate-400 mb-1 font-semibold">Màu sơn xe (vehicleColor)</label>
+                                    <input
+                                        type="text"
+                                        value={driverForm.vehicleColor}
+                                        onChange={(e) => setDriverForm({ ...driverForm, vehicleColor: e.target.value })}
+                                        placeholder="VD: 🔴 Đỏ Crimson"
+                                        className="w-full px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs focus:outline-none focus:border-red-500"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="block text-slate-400 mb-1 font-semibold">Telegram Chat ID</label>
+                                    <input
+                                        type="text"
+                                        value={driverForm.telegramChatId}
+                                        onChange={(e) => setDriverForm({ ...driverForm, telegramChatId: e.target.value })}
+                                        placeholder="VD: 123456789"
+                                        className="w-full px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs focus:outline-none focus:border-red-500 font-mono"
+                                    />
+                                </div>
                             </div>
 
                             <div className="flex items-center gap-2 pt-2">
@@ -1523,14 +1667,65 @@ export default function AdminDashboardPage() {
                             </div>
 
                             <div>
-                                <label className="block text-slate-400 mb-1 font-semibold">URL Hình ảnh</label>
-                                <input
-                                    type="text"
-                                    value={bannerForm.image}
-                                    onChange={(e) => setBannerForm({ ...bannerForm, image: e.target.value })}
-                                    placeholder="https://..."
-                                    className="w-full px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs focus:outline-none focus:border-red-500"
-                                />
+                                <label className="block text-slate-400 mb-1 font-semibold">Hình ảnh Banner (Cloudinary)</label>
+                                <div className="space-y-2">
+                                    {(bannerImagePreview || bannerForm.image) && (
+                                        <div className="w-full h-32 rounded-xl overflow-hidden border border-slate-800 bg-slate-950 relative">
+                                            <img
+                                                src={bannerImagePreview || bannerForm.image}
+                                                alt="Preview Banner"
+                                                className="w-full h-full object-cover"
+                                            />
+                                        </div>
+                                    )}
+                                    <div className="flex items-center gap-2">
+                                        <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-red-950/80 hover:bg-red-900/90 text-red-300 font-bold text-xs border border-red-800/80 cursor-pointer transition-all active:scale-95 shadow-md">
+                                            <svg className="w-4 h-4 text-red-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+                                            </svg>
+                                            <span>Chọn ảnh banner tải lên Cloudinary</span>
+                                            <input
+                                                type="file"
+                                                accept="image/*"
+                                                onChange={handleBannerImageChange}
+                                                className="hidden"
+                                            />
+                                        </label>
+                                    </div>
+                                    <input
+                                        type="text"
+                                        value={bannerForm.image}
+                                        onChange={(e) => setBannerForm({ ...bannerForm, image: e.target.value })}
+                                        placeholder="Hoặc dán trực tiếp đường dẫn ảnh HTTPS..."
+                                        className="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-white text-[11px] focus:outline-none focus:border-red-500"
+                                    />
+                                </div>
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-3">
+                                <div>
+                                    <label className="block text-slate-400 mb-1 font-semibold">Trạng thái Banner</label>
+                                    <select
+                                        value={bannerForm.status}
+                                        onChange={(e) => setBannerForm({ ...bannerForm, status: e.target.value })}
+                                        className="w-full px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs focus:outline-none focus:border-red-500"
+                                    >
+                                        <option value="ACTIVE">ACTIVE (Hiển thị)</option>
+                                        <option value="INACTIVE">INACTIVE (Ẩn)</option>
+                                    </select>
+                                </div>
+                                <div className="flex items-center gap-2 pt-4">
+                                    <input
+                                        type="checkbox"
+                                        id="isGraphicBanner"
+                                        checked={bannerForm.isGraphicBanner}
+                                        onChange={(e) => setBannerForm({ ...bannerForm, isGraphicBanner: e.target.checked })}
+                                        className="w-4 h-4 rounded text-red-600 bg-slate-950 border-slate-800"
+                                    />
+                                    <label htmlFor="isGraphicBanner" className="text-slate-300 font-semibold cursor-pointer text-xs">
+                                        Graphic Banner
+                                    </label>
+                                </div>
                             </div>
 
                             <div className="flex items-center justify-end gap-2 pt-4 border-t border-slate-800">

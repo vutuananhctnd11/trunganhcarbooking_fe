@@ -1,17 +1,20 @@
 import { ENV } from '../config/env.config';
 import { driverService } from './driverService';
+import { uploadService } from './upload.service';
 
 /**
  * Service Quản Trị Hệ Thống (Admin Service)
- * Quản lý toàn bộ API CRUD theo tài liệu Postman:
- * - 5. Quản lý tài xế & Phê duyệt (Drivers Management)
- * - 7. Quản lý gói cước chuyến cố định (Promotion Trips)
- * - 8. Quản lý mã giảm giá (Discounts & Vouchers)
- * - 9. Quản lý Banner quảng cáo (Banners)
- * - 1. Tra cứu đơn đặt xe & Lịch sử (Bookings)
+ * Quản lý toàn bộ API theo tài liệu OpenAPI 3.1.0 Trung Anh Car:
+ * - 6. Admin Authentication APIs (Đăng nhập Admin)
+ * - 4. Driver Management APIs (CRUD Tài xế & Phương tiện)
+ * - 5. Promotion Trip APIs (CRUD Gói cước chuyến cố định)
+ * - 8. Discount / Voucher APIs (CRUD Mã giảm giá)
+ * - 7. Banner Management APIs (CRUD Banner chiến dịch)
+ * - 8. Upload APIs (Cloudinary Upload)
  */
 
 const STORAGE_KEYS = {
+    ADMIN_TOKEN: 'tac_driver_token',
     ADMIN_DRIVERS: 'tac_admin_drivers_list',
     ADMIN_PROMOTIONS: 'tac_admin_promotions_list',
     ADMIN_DISCOUNTS: 'tac_admin_discounts_list',
@@ -22,54 +25,35 @@ const STORAGE_KEYS = {
 const DEFAULT_ADMIN_DRIVERS = [
     {
         id: 1,
-        fullName: 'Vũ Văn Trung',
+        fullName: 'Trung Anh (Chủ xe)',
         phone: '0362882882',
-        experienceYears: 15,
+        experienceYears: 8,
         vehicleModel: 'VinFast Limo Green (VF e34)',
-        vehicleColor: '🔴 Đỏ Crimson',
-        seatCount: 7,
+        vehicleColor: '🔴 Đỏ Crimson (Đỏ đô ánh kim)',
+        seatCount: 5,
         licensePlate: '35H - 182.29',
         telegramChatId: '123456789',
-        avatarUrl: 'https://res.cloudinary.com/dzueehiwb/image/upload/v1793693693/profile_driver_fcgfb8.png',
+        avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=300&auto=format&fit=crop&q=80',
         rating: 5.0,
-        approvalStatus: 'APPROVED',
-        rejectionReason: null,
         isActive: true,
+        role: 'ADMIN',
         createdAt: '2026-11-01T08:00:00',
     },
     {
         id: 2,
-        fullName: 'Trần Văn Cảnh',
-        phone: '0977889900',
+        fullName: 'Tuấn Hưng',
+        phone: '0988123456',
         experienceYears: 6,
         vehicleModel: 'VinFast VF 8 Plus',
         vehicleColor: '⚪ Trắng ngọc trai',
         seatCount: 5,
-        licensePlate: '30H - 567.89',
+        licensePlate: '30L - 123.45',
         telegramChatId: '987654321',
         avatarUrl: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=300&q=80',
         rating: 4.9,
-        approvalStatus: 'PENDING',
-        rejectionReason: null,
-        isActive: false,
-        createdAt: '2026-11-07T14:30:00',
-    },
-    {
-        id: 3,
-        fullName: 'Nguyễn Văn Đạt',
-        phone: '0912345678',
-        experienceYears: 8,
-        vehicleModel: 'VinFast VF 9',
-        vehicleColor: '⚫ Đen bóng kim loại',
-        seatCount: 7,
-        licensePlate: '29A - 999.99',
-        telegramChatId: '112233445',
-        avatarUrl: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=300&q=80',
-        rating: 4.8,
-        approvalStatus: 'APPROVED',
-        rejectionReason: null,
         isActive: true,
-        createdAt: '2026-11-02T10:00:00',
+        role: 'DRIVER',
+        createdAt: '2026-11-07T14:30:00',
     },
 ];
 
@@ -77,6 +61,30 @@ const DEFAULT_ADMIN_DRIVERS = [
 const DEFAULT_ADMIN_PROMOTIONS = [
     {
         id: 1,
+        badgeText: 'ĐẶT NHIỀU NHẤT',
+        title: 'Đưa Đón Sân Bay Nội Bài',
+        slug: 'dua-don-san-bay-noi-bai',
+        description: 'Chuyến bay kịp giờ, khoang cốp rộng chứa 3-4 vali lớn',
+        dropoffAddress: 'Sân bay Quốc tế Nội Bài, Phú Cường, Sóc Sơn, Hà Nội',
+        travelTime: 45,
+        price: 250000,
+        priceUnit: '/ Trọn gói từ nội thành',
+        extraKmPrice: 11900,
+        extraKmNote: '11.900 đ/km cự ly xa',
+        waitingFeeNote: 'Miễn phí chờ khi delay',
+        features: [
+            'Theo dõi giờ hạ cánh qua số hiệu chuyến bay',
+            'Tài xế chủ động đến sớm 10 phút hỗ trợ hành lý',
+            'Miễn phí chờ đợi khi chuyến bay bị delay',
+            'Đón trả chuẩn sảnh ga T1 (Quốc nội) & T2 (Quốc tế)',
+        ],
+        buttonText: 'Chọn gói cước này',
+        displayOrder: 1,
+        isFeatured: true,
+        isActive: true,
+    },
+    {
+        id: 2,
         badgeText: 'HOT DEAL 900K',
         title: 'Trực Ninh ⇄ Sân Bay Nội Bài',
         slug: 'truc-ninh-san-bay-noi-bai',
@@ -95,54 +103,8 @@ const DEFAULT_ADMIN_PROMOTIONS = [
             'Cam kết không tăng giá giờ cao điểm',
         ],
         buttonText: 'Đặt chuyến ngay',
-        displayOrder: 1,
-        isFeatured: true,
-        isActive: true,
-    },
-    {
-        id: 2,
-        badgeText: 'TIẾT KIỆM 20%',
-        title: 'Hà Nội ⇄ Hạ Long Cao Tốc',
-        slug: 'ha-noi-ha-long-cao-toc',
-        description: 'Xe riêng đưa đón tận nhà, chạy toàn tuyến cao tốc 5B êm ái, dừng nghỉ theo yêu cầu',
-        dropoffAddress: 'Cảng Tuần Châu, Bãi Cháy, TP Hạ Long, Quảng Ninh',
-        travelTime: 120,
-        price: 1200000,
-        priceUnit: '/ Trọn gói 1 chiều',
-        extraKmPrice: 12000,
-        extraKmNote: '12.000 đ/km cự ly phát sinh',
-        waitingFeeNote: 'Miễn phí chờ 30 phút',
-        features: [
-            'Bao trọn vé cầu đường cao tốc',
-            'Nước suối và khăn lạnh miễn phí',
-            'Dừng nghỉ ăn uống theo yêu cầu của quý khách',
-        ],
-        buttonText: 'Đặt xe ngay',
         displayOrder: 2,
         isFeatured: true,
-        isActive: true,
-    },
-    {
-        id: 3,
-        badgeText: 'GIÁ ƯU ĐÃI',
-        title: 'Hà Nội ⇄ Tam Chúc - Bái Đính',
-        slug: 'ha-noi-tam-chuc-bai-dinh',
-        description: 'Chuyến xe du lịch tâm linh đón trả tận nơi, tài xế bản địa thông thạo tuyến điểm',
-        dropoffAddress: 'Chùa Tam Chúc, Kim Bảng, Hà Nam',
-        travelTime: 75,
-        price: 650000,
-        priceUnit: '/ Trọn gói 1 chiều',
-        extraKmPrice: 10000,
-        extraKmNote: '10.000 đ/km cự ly phát sinh',
-        waitingFeeNote: 'Miễn phí chờ 60 phút',
-        features: [
-            'Xe sạch sẽ, không mùi khói thuốc',
-            'Lái xe an toàn, lịch thiệp',
-            'Hỗ trợ đặt vé thắng cảnh nếu khách cần',
-        ],
-        buttonText: 'Đặt chuyến ngay',
-        displayOrder: 3,
-        isFeatured: false,
         isActive: true,
     },
 ];
@@ -152,41 +114,29 @@ const DEFAULT_ADMIN_DISCOUNTS = [
     {
         id: 1,
         code: 'TRUNGANH50K',
-        title: 'Khách hàng mới trải nghiệm',
-        description: 'Giảm ngay 50.000đ cho đơn đặt xe đầu tiên từ 300.000đ',
+        title: 'Giảm 50K cho chuyến đi sân bay',
+        description: 'Áp dụng cho mọi chuyến xe có giá trị từ 200.000đ trở lên',
         discountType: 'FIXED_AMOUNT',
         discountValue: 50000,
-        minTripPrice: 300000,
-        usageLimit: 200,
-        usedCount: 45,
+        maxDiscountAmount: 100000,
+        minTripPrice: 200000,
+        usageLimit: 100,
+        usedCount: 15,
         startAt: '2026-11-01T00:00:00',
         endAt: '2026-12-31T23:59:59',
         isActive: true,
     },
     {
         id: 2,
-        code: 'GIAM100K',
-        title: 'Voucher đặc biệt tri ân',
-        description: 'Giảm ngay 100.000đ cho chuyến đi xa từ 500.000đ',
-        discountType: 'FIXED_AMOUNT',
-        discountValue: 100000,
-        minTripPrice: 500000,
-        usageLimit: 50,
-        usedCount: 12,
-        startAt: '2026-11-01T00:00:00',
-        endAt: '2026-12-31T23:59:59',
-        isActive: true,
-    },
-    {
-        id: 3,
         code: 'VIP10',
-        title: 'Ưu đãi khách hàng VIP',
+        title: 'Ưu đãi khách hàng VIP 10%',
         description: 'Giảm 10% tổng cước chuyến đi đường dài',
         discountType: 'PERCENTAGE',
         discountValue: 10,
+        maxDiscountAmount: 150000,
         minTripPrice: 400000,
-        usageLimit: 100,
-        usedCount: 28,
+        usageLimit: 200,
+        usedCount: 32,
         startAt: '2026-11-01T00:00:00',
         endAt: '2026-12-31T23:59:59',
         isActive: true,
@@ -200,10 +150,10 @@ const DEFAULT_ADMIN_BANNERS = [
         title: 'Trực Ninh ⇄ Nội Bài - Chỉ 900K',
         tagline: 'Đặt xe VinFast Limo Green trọn gói 900k/chuyến (Bao trọn xe) • Đón trả tận nơi',
         badge: 'HOT DEAL 900K',
-        image: 'https://res.cloudinary.com/dzueehiwb/image/upload/v1793693693/banner_vinfast_limo_red.png',
+        image: 'https://res.cloudinary.com/dzueehiwb/image/upload/v1793693689/banner_truc_ninh_noi_bai_zwoaat.png',
         alt: 'Đặt xe VinFast Limo Green từ Trực Ninh đến Nội Bài chỉ 900k Trung Anh Car',
         actionText: 'Đặt xe đi sân bay ngay',
-        actionUrl: '/#booking-trip-info',
+        actionUrl: '/booking?route=truc-ninh-noi-bai',
         isGraphicBanner: true,
         displayOrder: 1,
         status: 'ACTIVE',
@@ -212,13 +162,13 @@ const DEFAULT_ADMIN_BANNERS = [
     },
     {
         id: 2,
-        title: 'Trải Nghiệm Xe Điện VinFast Sang Trọng',
-        tagline: 'Êm ái, không mùi xăng xe, trang bị đầy đủ sạc điện thoại và wifi tốc độ cao',
-        badge: 'TIỆN NGHI 5 SAO',
-        image: 'https://images.unsplash.com/photo-1549399542-7e3f8b79c341?auto=format&fit=crop&w=1200&q=80',
-        alt: 'Nội thất sang trọng xe VinFast điện Trung Anh Car',
-        actionText: 'Xem bảng giá chi tiết',
-        actionUrl: '/#pricing-section',
+        title: 'Hành Trình Du Lịch & Về Quê Êm Ái',
+        tagline: 'Không gian tĩnh lặng, không mùi say xe • Cả gia đình thoải mái suốt chuyến đi xa',
+        badge: 'GIA ĐÌNH YÊU THÍCH',
+        image: 'https://res.cloudinary.com/dzueehiwb/image/upload/v1793692013/photo_2026-11-02_23-00-22_jsarg5.jpg',
+        alt: 'Chiến dịch xe gia đình về quê du lịch',
+        actionText: 'Xem báo giá đường dài',
+        actionUrl: '/booking?route=du-lich-ve-que',
         isGraphicBanner: false,
         displayOrder: 2,
         status: 'ACTIVE',
@@ -229,7 +179,7 @@ const DEFAULT_ADMIN_BANNERS = [
 
 class AdminService {
     /**
-     * Tạo headers an toàn, tự động đính kèm accessToken vào header (không truyền query param)
+     * Tạo headers an toàn, tự động đính kèm accessToken vào header
      */
     getHeaders(custom = {}) {
         const token = driverService.getAuthToken();
@@ -241,19 +191,87 @@ class AdminService {
         if (token) {
             headers['Authorization'] = `Bearer ${token}`;
             headers['accessToken'] = token;
+            headers['token'] = token;
         }
         return headers;
     }
 
     // ==========================================
-    // 5. DRIVER MANAGEMENT APIS (CRUD TÀI XẾ & DUYỆT)
+    // 6. ADMIN AUTHENTICATION APIS
     // ==========================================
 
+    /**
+     * Đăng nhập Quản trị viên (POST /api/v1/auth/admin/login)
+     */
+    async loginAdmin(phone, password) {
+        try {
+            const res = await fetch(`${ENV.API_BASE_URL}/auth/admin/login`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                body: JSON.stringify({ phone, password }),
+            });
+            const json = await res.json();
+            if (res.ok && (json.status === 200 || json.success || json.code === 200)) {
+                const data = json.data || json;
+                if (data.token) {
+                    localStorage.setItem(STORAGE_KEYS.ADMIN_TOKEN, data.token);
+                }
+                return { success: true, data };
+            }
+            return { success: false, message: json.message || 'Đăng nhập Admin thất bại' };
+        } catch (e) {
+            return { success: false, message: e.message || 'Lỗi kết nối máy chủ' };
+        }
+    }
+
+    /**
+     * Đăng nhập nhanh Admin mẫu (POST /api/v1/auth/admin/demo)
+     */
+    async loginDemoAdmin() {
+        try {
+            const res = await fetch(`${ENV.API_BASE_URL}/auth/admin/demo`, {
+                method: 'POST',
+                headers: { 'Accept': 'application/json' },
+            });
+            const json = await res.json();
+            if (res.ok && (json.status === 200 || json.success || json.code === 200)) {
+                const data = json.data || json;
+                if (data.token) {
+                    localStorage.setItem(STORAGE_KEYS.ADMIN_TOKEN, data.token);
+                }
+                return { success: true, data };
+            }
+        } catch {}
+        return { success: false };
+    }
+
+    // ==========================================
+    // 8. UPLOAD APIS (CLOUDINARY)
+    // ==========================================
+
+    /**
+     * Tải file ảnh lên Cloudinary trước khi tạo/sửa tài xế hoặc banner
+     * @param {File|Blob} file
+     * @param {'drivers'|'banners'|'promotions'|'general'} folder
+     * @returns {Promise<{ url: string, publicId: string }>}
+     */
+    async uploadImage(file, folder = 'general') {
+        return uploadService.uploadImage(file, folder);
+    }
+
+    // ==========================================
+    // 4. DRIVER MANAGEMENT APIS (CRUD TÀI XẾ)
+    // ==========================================
+
+    /**
+     * Lấy danh sách tài xế (GET /api/v1/drivers?isActive=...)
+     */
     async getDrivers(filters = {}) {
         try {
             const params = new URLSearchParams();
-            if (filters.isActive !== undefined) params.append('isActive', filters.isActive);
-            if (filters.approvalStatus) params.append('approvalStatus', filters.approvalStatus);
+            if (filters.isActive !== undefined && filters.isActive !== null && filters.isActive !== '') {
+                params.append('isActive', filters.isActive);
+            }
 
             const queryStr = params.toString() ? `?${params.toString()}` : '';
             const res = await fetch(`${ENV.API_BASE_URL}/drivers${queryStr}`, {
@@ -270,15 +288,19 @@ class AdminService {
         } catch (e) {
             console.warn('API /drivers error, fallback to local:', e);
         }
-        // Fallback local
+
         const local = localStorage.getItem(STORAGE_KEYS.ADMIN_DRIVERS);
         let list = local ? JSON.parse(local) : DEFAULT_ADMIN_DRIVERS;
-        if (filters.approvalStatus) {
-            list = list.filter((d) => d.approvalStatus === filters.approvalStatus);
+        if (filters.isActive !== undefined && filters.isActive !== null && filters.isActive !== '') {
+            const boolVal = String(filters.isActive) === 'true';
+            list = list.filter((d) => Boolean(d.isActive) === boolVal);
         }
         return list;
     }
 
+    /**
+     * Lấy chi tiết tài xế theo ID (GET /api/v1/drivers/{id})
+     */
     async getDriverById(id) {
         try {
             const res = await fetch(`${ENV.API_BASE_URL}/drivers/${id}`, {
@@ -295,12 +317,30 @@ class AdminService {
         return drivers.find((d) => String(d.id) === String(id)) || null;
     }
 
+    /**
+     * Tạo mới tài xế (POST /api/v1/drivers)
+     * Request body: DriverRequest { fullName, phone, experienceYears, vehicleModel, vehicleColor, seatCount, licensePlate, telegramChatId, avatarUrl, rating, isActive }
+     */
     async createDriver(driverData) {
+        const payload = {
+            fullName: driverData.fullName?.trim() || '',
+            phone: driverData.phone?.trim() || '',
+            experienceYears: Number(driverData.experienceYears) || 0,
+            vehicleModel: driverData.vehicleModel?.trim() || '',
+            vehicleColor: driverData.vehicleColor?.trim() || '🔴 Đỏ Crimson',
+            seatCount: Number(driverData.seatCount) || 5,
+            licensePlate: driverData.licensePlate?.trim() || '',
+            telegramChatId: driverData.telegramChatId ? String(driverData.telegramChatId).trim() : null,
+            avatarUrl: driverData.avatarUrl?.trim() || '',
+            rating: typeof driverData.rating === 'number' ? driverData.rating : 5.0,
+            isActive: driverData.isActive !== false,
+        };
+
         try {
             const res = await fetch(`${ENV.API_BASE_URL}/drivers`, {
                 method: 'POST',
                 headers: this.getHeaders(),
-                body: JSON.stringify(driverData),
+                body: JSON.stringify(payload),
             });
             if (res.ok) {
                 const json = await res.json();
@@ -308,16 +348,16 @@ class AdminService {
                 await this.refreshLocalDrivers();
                 return { success: true, data: newDriver };
             }
+            const errJson = await res.json().catch(() => null);
+            return { success: false, message: errJson?.message || `Lỗi tạo tài xế (HTTP ${res.status})` };
         } catch (e) {
             console.warn('Backend createDriver failed, saving local:', e);
         }
-        // Fallback local
+
         const drivers = await this.getDrivers();
         const newD = {
-            ...driverData,
+            ...payload,
             id: Date.now(),
-            approvalStatus: driverData.approvalStatus || 'APPROVED',
-            rating: driverData.rating || 5.0,
             createdAt: new Date().toISOString(),
         };
         drivers.unshift(newD);
@@ -325,32 +365,54 @@ class AdminService {
         return { success: true, data: newD };
     }
 
+    /**
+     * Cập nhật tài xế (PUT /api/v1/drivers/{id})
+     */
     async updateDriver(id, updateData) {
+        const payload = {
+            fullName: updateData.fullName?.trim() || '',
+            phone: updateData.phone?.trim() || '',
+            experienceYears: Number(updateData.experienceYears) || 0,
+            vehicleModel: updateData.vehicleModel?.trim() || '',
+            vehicleColor: updateData.vehicleColor?.trim() || '🔴 Đỏ Crimson',
+            seatCount: Number(updateData.seatCount) || 5,
+            licensePlate: updateData.licensePlate?.trim() || '',
+            telegramChatId: updateData.telegramChatId ? String(updateData.telegramChatId).trim() : null,
+            avatarUrl: updateData.avatarUrl?.trim() || '',
+            rating: typeof updateData.rating === 'number' ? updateData.rating : 5.0,
+            isActive: updateData.isActive !== false,
+        };
+
         try {
             const res = await fetch(`${ENV.API_BASE_URL}/drivers/${id}`, {
                 method: 'PUT',
                 headers: this.getHeaders(),
-                body: JSON.stringify(updateData),
+                body: JSON.stringify(payload),
             });
             if (res.ok) {
                 const json = await res.json();
                 await this.refreshLocalDrivers();
                 return { success: true, data: json?.data || json };
             }
+            const errJson = await res.json().catch(() => null);
+            return { success: false, message: errJson?.message || `Lỗi cập nhật tài xế (HTTP ${res.status})` };
         } catch (e) {
             console.warn(`Backend updateDriver ${id} failed:`, e);
         }
-        // Fallback local
+
         const drivers = await this.getDrivers();
         const idx = drivers.findIndex((d) => String(d.id) === String(id));
         if (idx !== -1) {
-            drivers[idx] = { ...drivers[idx], ...updateData };
+            drivers[idx] = { ...drivers[idx], ...payload, updatedAt: new Date().toISOString() };
             localStorage.setItem(STORAGE_KEYS.ADMIN_DRIVERS, JSON.stringify(drivers));
             return { success: true, data: drivers[idx] };
         }
         return { success: false, message: 'Không tìm thấy tài xế' };
     }
 
+    /**
+     * Xóa tài xế (DELETE /api/v1/drivers/{id})
+     */
     async deleteDriver(id) {
         try {
             const res = await fetch(`${ENV.API_BASE_URL}/drivers/${id}`, {
@@ -364,43 +426,20 @@ class AdminService {
         } catch (e) {
             console.warn(`Backend deleteDriver ${id} failed:`, e);
         }
+
         const drivers = await this.getDrivers();
         const filtered = drivers.filter((d) => String(d.id) !== String(id));
         localStorage.setItem(STORAGE_KEYS.ADMIN_DRIVERS, JSON.stringify(filtered));
         return { success: true };
     }
 
-    async approveDriver(id) {
-        try {
-            const res = await fetch(`${ENV.API_BASE_URL}/drivers/${id}/approve`, {
-                method: 'POST',
-                headers: this.getHeaders(),
-            });
-            if (res.ok) {
-                await this.refreshLocalDrivers();
-                return { success: true };
-            }
-        } catch (e) {
-            console.warn(`Backend approveDriver ${id} error:`, e);
-        }
-        return this.updateDriver(id, { approvalStatus: 'APPROVED', isActive: true, approvedAt: new Date().toISOString() });
-    }
-
-    async rejectDriver(id, reason = 'Thông tin giấy tờ chưa đầy đủ') {
-        try {
-            const res = await fetch(`${ENV.API_BASE_URL}/drivers/${id}/reject`, {
-                method: 'POST',
-                headers: this.getHeaders(),
-                body: JSON.stringify({ reason }),
-            });
-            if (res.ok) {
-                await this.refreshLocalDrivers();
-                return { success: true };
-            }
-        } catch (e) {
-            console.warn(`Backend rejectDriver ${id} error:`, e);
-        }
-        return this.updateDriver(id, { approvalStatus: 'REJECTED', rejectionReason: reason, isActive: false });
+    /**
+     * Kích hoạt hoặc vô hiệu hóa tài xế
+     */
+    async toggleDriverActive(id, isActive) {
+        const driver = await this.getDriverById(id);
+        if (!driver) return { success: false, message: 'Không tìm thấy tài xế' };
+        return this.updateDriver(id, { ...driver, isActive });
     }
 
     async refreshLocalDrivers() {
@@ -417,12 +456,24 @@ class AdminService {
     }
 
     // ==========================================
-    // 7. PROMOTION TRIP APIS (CRUD GÓI CƯỚC CHUYẾN CỐ ĐỊNH)
+    // 5. PROMOTION TRIP APIS (CRUD GÓI CƯỚC CHUYẾN CỐ ĐỊNH)
     // ==========================================
 
-    async getPromotionTrips(page = 0, size = 20) {
+    /**
+     * Lấy danh sách tất cả gói cước chuyến cố định (GET /api/v1/promotion-trips/all)
+     */
+    async getPromotionTrips(page = 0, size = 50, isActive = null) {
         try {
-            const res = await fetch(`${ENV.API_BASE_URL}/promotion-trips/all?page=${page}&size=${size}&sort=displayOrder,asc`, {
+            const params = new URLSearchParams({
+                page: String(page),
+                size: String(size),
+                sort: 'displayOrder,asc',
+            });
+            if (isActive !== null && isActive !== undefined) {
+                params.append('isActive', String(isActive));
+            }
+
+            const res = await fetch(`${ENV.API_BASE_URL}/promotion-trips/all?${params.toString()}`, {
                 headers: this.getHeaders(),
             });
             if (res.ok) {
@@ -440,59 +491,108 @@ class AdminService {
         return local ? JSON.parse(local) : DEFAULT_ADMIN_PROMOTIONS;
     }
 
+    /**
+     * Tạo mới gói cước chuyến cố định quảng cáo (POST /api/v1/promotion-trips)
+     */
     async createPromotionTrip(data) {
+        const payload = {
+            badgeText: data.badgeText || '',
+            title: data.title?.trim() || '',
+            slug: data.slug?.trim() || data.title?.toLowerCase().replace(/[^a-z0-9]/g, '-'),
+            description: data.description || '',
+            dropoffAddress: data.dropoffAddress || '',
+            travelTime: Number(data.travelTime) || 45,
+            price: Number(data.price) || 0,
+            priceUnit: data.priceUnit || '/ Trọn gói từ nội thành',
+            extraKmPrice: Number(data.extraKmPrice) || 11900,
+            extraKmNote: data.extraKmNote || '',
+            waitingFeeNote: data.waitingFeeNote || '',
+            features: Array.isArray(data.features)
+                ? data.features
+                : (data.features || '').split('\n').map((s) => s.trim()).filter(Boolean),
+            buttonText: data.buttonText || 'Chọn gói cước này',
+            displayOrder: Number(data.displayOrder) || 1,
+            isFeatured: data.isFeatured !== false,
+            isActive: data.isActive !== false,
+        };
+
         try {
             const res = await fetch(`${ENV.API_BASE_URL}/promotion-trips`, {
                 method: 'POST',
                 headers: this.getHeaders(),
-                body: JSON.stringify(data),
+                body: JSON.stringify(payload),
             });
             if (res.ok) {
                 const json = await res.json();
                 return { success: true, data: json?.data || json };
             }
+            const errJson = await res.json().catch(() => null);
+            return { success: false, message: errJson?.message || `Lỗi tạo gói cước (HTTP ${res.status})` };
         } catch (e) {
             console.warn('Backend createPromotionTrip error, saving local:', e);
         }
+
         const list = await this.getPromotionTrips();
-        const newItem = {
-            ...data,
-            id: Date.now(),
-            features: Array.isArray(data.features) ? data.features : (data.features || '').split('\n').filter(Boolean),
-        };
+        const newItem = { ...payload, id: Date.now() };
         list.push(newItem);
         localStorage.setItem(STORAGE_KEYS.ADMIN_PROMOTIONS, JSON.stringify(list));
         return { success: true, data: newItem };
     }
 
+    /**
+     * Cập nhật thông tin gói cước chuyến cố định (PUT /api/v1/promotion-trips/{id})
+     */
     async updatePromotionTrip(id, data) {
+        const payload = {
+            badgeText: data.badgeText || '',
+            title: data.title?.trim() || '',
+            slug: data.slug?.trim() || data.title?.toLowerCase().replace(/[^a-z0-9]/g, '-'),
+            description: data.description || '',
+            dropoffAddress: data.dropoffAddress || '',
+            travelTime: Number(data.travelTime) || 45,
+            price: Number(data.price) || 0,
+            priceUnit: data.priceUnit || '/ Trọn gói từ nội thành',
+            extraKmPrice: Number(data.extraKmPrice) || 11900,
+            extraKmNote: data.extraKmNote || '',
+            waitingFeeNote: data.waitingFeeNote || '',
+            features: Array.isArray(data.features)
+                ? data.features
+                : (data.features || '').split('\n').map((s) => s.trim()).filter(Boolean),
+            buttonText: data.buttonText || 'Chọn gói cước này',
+            displayOrder: Number(data.displayOrder) || 1,
+            isFeatured: data.isFeatured !== false,
+            isActive: data.isActive !== false,
+        };
+
         try {
             const res = await fetch(`${ENV.API_BASE_URL}/promotion-trips/${id}`, {
                 method: 'PUT',
                 headers: this.getHeaders(),
-                body: JSON.stringify(data),
+                body: JSON.stringify(payload),
             });
             if (res.ok) {
                 const json = await res.json();
                 return { success: true, data: json?.data || json };
             }
+            const errJson = await res.json().catch(() => null);
+            return { success: false, message: errJson?.message || `Lỗi cập nhật gói cước (HTTP ${res.status})` };
         } catch (e) {
             console.warn(`Backend updatePromotionTrip ${id} error:`, e);
         }
+
         const list = await this.getPromotionTrips();
         const idx = list.findIndex((item) => String(item.id) === String(id));
         if (idx !== -1) {
-            list[idx] = {
-                ...list[idx],
-                ...data,
-                features: Array.isArray(data.features) ? data.features : (data.features || '').split('\n').filter(Boolean),
-            };
+            list[idx] = { ...list[idx], ...payload, updatedAt: new Date().toISOString() };
             localStorage.setItem(STORAGE_KEYS.ADMIN_PROMOTIONS, JSON.stringify(list));
             return { success: true, data: list[idx] };
         }
         return { success: false, message: 'Không tìm thấy gói cước' };
     }
 
+    /**
+     * Xóa gói cước chuyến cố định (DELETE /api/v1/promotion-trips/{id})
+     */
     async deletePromotionTrip(id) {
         try {
             const res = await fetch(`${ENV.API_BASE_URL}/promotion-trips/${id}`, {
@@ -505,6 +605,7 @@ class AdminService {
         } catch (e) {
             console.warn(`Backend deletePromotionTrip ${id} error:`, e);
         }
+
         const list = await this.getPromotionTrips();
         const filtered = list.filter((item) => String(item.id) !== String(id));
         localStorage.setItem(STORAGE_KEYS.ADMIN_PROMOTIONS, JSON.stringify(filtered));
@@ -515,9 +616,21 @@ class AdminService {
     // 8. DISCOUNT / VOUCHER APIS (CRUD MÃ GIẢM GIÁ)
     // ==========================================
 
-    async getDiscounts(page = 0, size = 20) {
+    /**
+     * Lấy danh sách mã giảm giá (GET /api/v1/discounts)
+     */
+    async getDiscounts(page = 0, size = 50, isActive = null) {
         try {
-            const res = await fetch(`${ENV.API_BASE_URL}/discounts?page=${page}&size=${size}&sort=createdAt,desc`, {
+            const params = new URLSearchParams({
+                page: String(page),
+                size: String(size),
+                sort: 'createdAt,desc',
+            });
+            if (isActive !== null && isActive !== undefined) {
+                params.append('isActive', String(isActive));
+            }
+
+            const res = await fetch(`${ENV.API_BASE_URL}/discounts?${params.toString()}`, {
                 headers: this.getHeaders(),
             });
             if (res.ok) {
@@ -531,60 +644,99 @@ class AdminService {
         } catch (e) {
             console.warn('API /discounts error, fallback local:', e);
         }
+
         const local = localStorage.getItem(STORAGE_KEYS.ADMIN_DISCOUNTS);
         return local ? JSON.parse(local) : DEFAULT_ADMIN_DISCOUNTS;
     }
 
+    /**
+     * Tạo mới mã giảm giá (POST /api/v1/discounts)
+     */
     async createDiscount(data) {
+        const payload = {
+            code: (data.code || '').toUpperCase().trim(),
+            title: data.title?.trim() || '',
+            description: data.description || '',
+            discountType: data.discountType || 'FIXED_AMOUNT',
+            discountValue: Number(data.discountValue) || 0,
+            maxDiscountAmount: data.maxDiscountAmount ? Number(data.maxDiscountAmount) : null,
+            minTripPrice: Number(data.minTripPrice) || 0,
+            usageLimit: data.usageLimit ? Number(data.usageLimit) : null,
+            startAt: data.startAt || '2026-11-01T00:00:00',
+            endAt: data.endAt || '2026-12-31T23:59:59',
+            isActive: data.isActive !== false,
+        };
+
         try {
             const res = await fetch(`${ENV.API_BASE_URL}/discounts`, {
                 method: 'POST',
                 headers: this.getHeaders(),
-                body: JSON.stringify(data),
+                body: JSON.stringify(payload),
             });
             if (res.ok) {
                 const json = await res.json();
                 return { success: true, data: json?.data || json };
             }
+            const errJson = await res.json().catch(() => null);
+            return { success: false, message: errJson?.message || `Lỗi tạo voucher (HTTP ${res.status})` };
         } catch (e) {
             console.warn('Backend createDiscount error, saving local:', e);
         }
+
         const list = await this.getDiscounts();
-        const newD = {
-            ...data,
-            id: Date.now(),
-            usedCount: 0,
-            code: (data.code || '').toUpperCase().trim(),
-        };
+        const newD = { ...payload, id: Date.now(), usedCount: 0 };
         list.unshift(newD);
         localStorage.setItem(STORAGE_KEYS.ADMIN_DISCOUNTS, JSON.stringify(list));
         return { success: true, data: newD };
     }
 
+    /**
+     * Cập nhật mã giảm giá (PUT /api/v1/discounts/{id})
+     */
     async updateDiscount(id, data) {
+        const payload = {
+            code: (data.code || '').toUpperCase().trim(),
+            title: data.title?.trim() || '',
+            description: data.description || '',
+            discountType: data.discountType || 'FIXED_AMOUNT',
+            discountValue: Number(data.discountValue) || 0,
+            maxDiscountAmount: data.maxDiscountAmount ? Number(data.maxDiscountAmount) : null,
+            minTripPrice: Number(data.minTripPrice) || 0,
+            usageLimit: data.usageLimit ? Number(data.usageLimit) : null,
+            startAt: data.startAt || '2026-11-01T00:00:00',
+            endAt: data.endAt || '2026-12-31T23:59:59',
+            isActive: data.isActive !== false,
+        };
+
         try {
             const res = await fetch(`${ENV.API_BASE_URL}/discounts/${id}`, {
                 method: 'PUT',
                 headers: this.getHeaders(),
-                body: JSON.stringify(data),
+                body: JSON.stringify(payload),
             });
             if (res.ok) {
                 const json = await res.json();
                 return { success: true, data: json?.data || json };
             }
+            const errJson = await res.json().catch(() => null);
+            return { success: false, message: errJson?.message || `Lỗi cập nhật voucher (HTTP ${res.status})` };
         } catch (e) {
             console.warn(`Backend updateDiscount ${id} error:`, e);
         }
+
         const list = await this.getDiscounts();
         const idx = list.findIndex((item) => String(item.id) === String(id));
         if (idx !== -1) {
-            list[idx] = { ...list[idx], ...data, code: (data.code || list[idx].code).toUpperCase().trim() };
+            list[idx] = { ...list[idx], ...payload, updatedAt: new Date().toISOString() };
             localStorage.setItem(STORAGE_KEYS.ADMIN_DISCOUNTS, JSON.stringify(list));
             return { success: true, data: list[idx] };
         }
         return { success: false, message: 'Không tìm thấy mã giảm giá' };
     }
 
+    /**
+     * Xóa mã giảm giá (DELETE /api/v1/discounts/{id})
+     */
     async deleteDiscount(id) {
         try {
             const res = await fetch(`${ENV.API_BASE_URL}/discounts/${id}`, {
@@ -597,6 +749,7 @@ class AdminService {
         } catch (e) {
             console.warn(`Backend deleteDiscount ${id} error:`, e);
         }
+
         const list = await this.getDiscounts();
         const filtered = list.filter((item) => String(item.id) !== String(id));
         localStorage.setItem(STORAGE_KEYS.ADMIN_DISCOUNTS, JSON.stringify(filtered));
@@ -604,12 +757,24 @@ class AdminService {
     }
 
     // ==========================================
-    // 9. BANNER MANAGEMENT APIS (CRUD BANNER)
+    // 7. BANNER MANAGEMENT APIS (CRUD BANNER)
     // ==========================================
 
-    async getBanners(page = 0, size = 20) {
+    /**
+     * Lấy danh sách tất cả banner (GET /api/v1/banners/all)
+     */
+    async getBanners(page = 0, size = 50, status = null) {
         try {
-            const res = await fetch(`${ENV.API_BASE_URL}/banners/all?page=${page}&size=${size}&sort=displayOrder,asc`, {
+            const params = new URLSearchParams({
+                page: String(page),
+                size: String(size),
+                sort: 'displayOrder,asc',
+            });
+            if (status) {
+                params.append('status', status);
+            }
+
+            const res = await fetch(`${ENV.API_BASE_URL}/banners/all?${params.toString()}`, {
                 headers: this.getHeaders(),
             });
             if (res.ok) {
@@ -623,55 +788,101 @@ class AdminService {
         } catch (e) {
             console.warn('API /banners/all error, fallback local:', e);
         }
+
         const local = localStorage.getItem(STORAGE_KEYS.ADMIN_BANNERS);
         return local ? JSON.parse(local) : DEFAULT_ADMIN_BANNERS;
     }
 
+    /**
+     * Tạo mới banner (POST /api/v1/banners)
+     */
     async createBanner(data) {
+        const payload = {
+            title: data.title?.trim() || '',
+            tagline: data.tagline || '',
+            badge: data.badge || '',
+            image: data.image?.trim() || '',
+            alt: data.alt?.trim() || data.title?.trim() || 'Banner Trung Anh Car',
+            actionText: data.actionText || 'Đặt xe ngay',
+            actionUrl: data.actionUrl || '/#booking-trip-info',
+            isGraphicBanner: data.isGraphicBanner !== false,
+            displayOrder: Number(data.displayOrder) || 1,
+            status: data.status || 'ACTIVE',
+            startAt: data.startAt || '2026-11-01T00:00:00',
+            endAt: data.endAt || '2026-12-31T23:59:59',
+        };
+
         try {
             const res = await fetch(`${ENV.API_BASE_URL}/banners`, {
                 method: 'POST',
                 headers: this.getHeaders(),
-                body: JSON.stringify(data),
+                body: JSON.stringify(payload),
             });
             if (res.ok) {
                 const json = await res.json();
                 return { success: true, data: json?.data || json };
             }
+            const errJson = await res.json().catch(() => null);
+            return { success: false, message: errJson?.message || `Lỗi tạo banner (HTTP ${res.status})` };
         } catch (e) {
             console.warn('Backend createBanner error, saving local:', e);
         }
+
         const list = await this.getBanners();
-        const newB = { ...data, id: Date.now() };
+        const newB = { ...payload, id: Date.now() };
         list.push(newB);
         localStorage.setItem(STORAGE_KEYS.ADMIN_BANNERS, JSON.stringify(list));
         return { success: true, data: newB };
     }
 
+    /**
+     * Cập nhật banner (PUT /api/v1/banners/{id})
+     */
     async updateBanner(id, data) {
+        const payload = {
+            title: data.title?.trim() || '',
+            tagline: data.tagline || '',
+            badge: data.badge || '',
+            image: data.image?.trim() || '',
+            alt: data.alt?.trim() || data.title?.trim() || 'Banner Trung Anh Car',
+            actionText: data.actionText || 'Đặt xe ngay',
+            actionUrl: data.actionUrl || '/#booking-trip-info',
+            isGraphicBanner: data.isGraphicBanner !== false,
+            displayOrder: Number(data.displayOrder) || 1,
+            status: data.status || 'ACTIVE',
+            startAt: data.startAt || '2026-11-01T00:00:00',
+            endAt: data.endAt || '2026-12-31T23:59:59',
+        };
+
         try {
             const res = await fetch(`${ENV.API_BASE_URL}/banners/${id}`, {
                 method: 'PUT',
                 headers: this.getHeaders(),
-                body: JSON.stringify(data),
+                body: JSON.stringify(payload),
             });
             if (res.ok) {
                 const json = await res.json();
                 return { success: true, data: json?.data || json };
             }
+            const errJson = await res.json().catch(() => null);
+            return { success: false, message: errJson?.message || `Lỗi cập nhật banner (HTTP ${res.status})` };
         } catch (e) {
             console.warn(`Backend updateBanner ${id} error:`, e);
         }
+
         const list = await this.getBanners();
         const idx = list.findIndex((item) => String(item.id) === String(id));
         if (idx !== -1) {
-            list[idx] = { ...list[idx], ...data };
+            list[idx] = { ...list[idx], ...payload, updatedAt: new Date().toISOString() };
             localStorage.setItem(STORAGE_KEYS.ADMIN_BANNERS, JSON.stringify(list));
             return { success: true, data: list[idx] };
         }
         return { success: false, message: 'Không tìm thấy banner' };
     }
 
+    /**
+     * Xóa banner (DELETE /api/v1/banners/{id})
+     */
     async deleteBanner(id) {
         try {
             const res = await fetch(`${ENV.API_BASE_URL}/banners/${id}`, {
@@ -684,6 +895,7 @@ class AdminService {
         } catch (e) {
             console.warn(`Backend deleteBanner ${id} error:`, e);
         }
+
         const list = await this.getBanners();
         const filtered = list.filter((item) => String(item.id) !== String(id));
         localStorage.setItem(STORAGE_KEYS.ADMIN_BANNERS, JSON.stringify(filtered));
@@ -709,7 +921,6 @@ class AdminService {
         } catch (e) {
             console.warn('API /bookings/upcoming error:', e);
         }
-        // Fallback kiểm tra trips trong driverService
         const allTrips = driverService.getAllTrips();
         return allTrips.filter((t) => (t.customerPhone || '').replace(/[^0-9]/g, '') === cleanPhone);
     }

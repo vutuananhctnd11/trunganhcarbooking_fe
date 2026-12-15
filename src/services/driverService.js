@@ -1,4 +1,5 @@
 import { ENV } from '../config/env.config';
+import { uploadService } from './upload.service';
 /**
  * Dịch vụ Quản lý Tài xế & Lịch trình Chuyến đi (Driver Service)
  * Lưu trữ dữ liệu an toàn trên localStorage, hỗ trợ xem lịch trình 30 ngày,
@@ -667,14 +668,16 @@ export const driverService = {
             return { success: false, message: 'Số điện thoại không hợp lệ.' };
         }
         try {
-            const response = await fetch('http://localhost:8080/api/v1/auth/driver/register', {
+            const baseUrl = (ENV.API_BASE_URL || 'http://localhost:8080/api/v1').replace(/\/+$/, '');
+            const response = await fetch(`${baseUrl}/auth/driver/register`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     fullName: data.fullName.trim(),
                     phone: cleanPhone,
                     licensePlate: data.licensePlate.trim(),
-                    vehicleModel: data.vehicleModel.trim(),
+                    vehicleModel: data.vehicleModel?.trim() || 'VinFast Limo Green (VF e34)',
+                    vehicleColor: data.vehicleColor?.trim() || '🔴 Đỏ Crimson (Đỏ đô ánh kim)',
                     password: data.password || 'MatKhauCuaToi123',
                 }),
             });
@@ -896,5 +899,13 @@ export const driverService = {
             }
         });
         return results.sort((a, b) => a.minutesUntilDeparture - b.minutesUntilDeparture);
+    },
+    /**
+     * Tải ảnh đại diện tài xế lên Cloudinary (POST /api/v1/uploads?folder=drivers)
+     * @param {File|Blob} file
+     * @returns {Promise<{ url: string, publicId: string }>}
+     */
+    async uploadAvatar(file) {
+        return uploadService.uploadImage(file, 'drivers');
     },
 };
