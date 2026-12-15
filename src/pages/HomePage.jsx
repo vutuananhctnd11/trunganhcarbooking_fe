@@ -6,6 +6,8 @@ import VietmapBookingDemo from '../components/VietmapBookingDemo';
 import PricingAndDrivers from '../components/PricingAndDrivers';
 import DriverAuthModal from '../components/DriverAuthModal';
 import TripLookupModal from '../components/TripLookupModal';
+import FeaturedReviewsSection from '../components/FeaturedReviewsSection';
+import DriverReviewsModal from '../components/DriverReviewsModal';
 import { driverService } from '../services/driverService';
 
 export default function HomePage() {
@@ -18,6 +20,7 @@ export default function HomePage() {
     const [currentDriver, setCurrentDriver] = useState(null);
     const [urgentTripsCount, setUrgentTripsCount] = useState(0);
     const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+    const [selectedReviewDriver, setSelectedReviewDriver] = useState(null);
 
     useEffect(() => {
         const driver = driverService.getCurrentDriver();
@@ -397,6 +400,21 @@ export default function HomePage() {
                             onSelectFixedTrip={(trip) => setFixedTripData(trip)}
                         />
                     </div>
+
+                    {/* KHỐI ĐÁNH GIÁ NỔI BẬT TRÊN TRANG CHỦ */}
+                    <div className="mt-12 pt-10 border-t border-slate-800">
+                        <FeaturedReviewsSection
+                            onSelectDriverReviews={(drv) => setSelectedReviewDriver(drv)}
+                        />
+                    </div>
+
+                    {/* Modal xem chi tiết đánh giá khi click từ khối Đánh giá nổi bật */}
+                    <DriverReviewsModal
+                        isOpen={Boolean(selectedReviewDriver)}
+                        onClose={() => setSelectedReviewDriver(null)}
+                        driver={selectedReviewDriver}
+                        includeAuth={false}
+                    />
 
                     {/* SHOWCASE XE VINFAST MÀU ĐỎ THỰC TẾ */}
                     <div className="mt-12 pt-10 border-t border-slate-800">

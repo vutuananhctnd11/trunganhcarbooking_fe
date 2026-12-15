@@ -1,7 +1,9 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { tripService } from '../services/trip.service';
+import { reviewService, formatReviewedAt } from '../services/review.service';
 import MessengerNotifyCard, { getMessengerTripUrl } from '../components/MessengerNotifyCard';
+import StarRating from '../components/StarRating';
 
 // Định nghĩa 4 bước tiến trình chuyến đi theo quy trình
 export const TIMELINE_STEPS = [
@@ -120,6 +122,8 @@ export default function TripTrackingPage() {
     const [sseConnected, setSseConnected] = useState(false);
     const [reconnectAttempt, setReconnectAttempt] = useState(0);
     const [copiedLink, setCopiedLink] = useState(false);
+    const [tripReview, setTripReview] = useState(null);
+    const [isReviewLoaded, setIsReviewLoaded] = useState(false);
     const previousStatusRef = useRef('');
 
     // Chuyển đổi response API (GET /api/v1/trips/{code}) sang object trip của component
@@ -241,6 +245,17 @@ export default function TripTrackingPage() {
             if (apiData && (apiData.code || apiData.tripCode || apiData.id || apiData.pickupAddress)) {
                 mapApiResponse(apiData);
                 setFetchError(null);
+                // Tải đánh giá chuyến đi (GET /api/v1/trips/{code}/review)
+                reviewService
+                    .getTripReview(tripCode)
+                    .then((revRes) => {
+                        setTripReview(revRes?.review ?? null);
+                        setIsReviewLoaded(true);
+                    })
+                    .catch(() => {
+                        setTripReview(null);
+                        setIsReviewLoaded(true);
+                    });
             } else {
                 throw new Error('Dữ liệu chuyến đi trống hoặc không tồn tại trên hệ thống.');
             }
@@ -261,6 +276,8 @@ export default function TripTrackingPage() {
         setTrip(createEmptyTrip(tripCode));
         setHasLoadedData(false);
         setFetchError(null);
+        setTripReview(null);
+        setIsReviewLoaded(false);
         previousStatusRef.current = '';
 
         fetchTripData(true);
@@ -873,6 +890,42 @@ export default function TripTrackingPage() {
                                 )}
                             </section>
                         </div>
+
+                        {/* 5. Đánh giá chuyến đi (GET /api/v1/trips/{code}/review) */}
+                        {isReviewLoaded && (tripReview || normalizedStatus === 'COMPLETED') && (
+                            <section
+                                aria-label="Đánh giá chuyến đi"
+                                className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 sm:p-6 shadow-xl space-y-3"
+                            >
+                                <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-800">
+                                    <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
+                                        Đánh giá chuyến đi của bạn
+                                    </span>
+                                    {tripReview?.reviewedAt && (
+                                        <span className="text-xs text-slate-400 font-mono">
+                                            {formatReviewedAt(tripReview.reviewedAt)}
+                                        </span>
+                                    )}
+                                </div>
+
+                                {tripReview ? (
+                                    <div className="space-y-2.5">
+                                        {tripReview.rating !== null && tripReview.rating !== undefined && (
+                                            <StarRating rating={tripReview.rating} sizeClass="w-5 h-5" />
+                                        )}
+                                        {tripReview.comment && (
+                                            <p className="text-xs sm:text-sm text-slate-200 leading-relaxed bg-slate-950/70 p-3.5 rounded-xl border border-slate-800 italic">
+                                                &ldquo;{tripReview.comment}&rdquo;
+                                            </p>
+                                        )}
+                                    </div>
+                                ) : (
+                                    <p className="text-xs sm:text-sm text-slate-400 italic">
+                                        Chưa có đánh giá
+                                    </p>
+                                )}
+                            </section>
+                        )}
                     </>
                 )}
 

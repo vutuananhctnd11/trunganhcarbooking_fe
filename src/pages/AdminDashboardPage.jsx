@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { adminService } from '../services/adminService';
+import DriverReviewsModal from '../components/DriverReviewsModal';
 
 function formatVND(amount) {
     if (typeof amount !== 'number') {
@@ -24,9 +25,10 @@ export default function AdminDashboardPage() {
     const [isLoading, setIsLoading] = useState(false);
     const [toastMessage, setToastMessage] = useState('');
 
-    // State Modal Thêm / Sửa Tài Xế
+    // State Modal Thêm / Sửa Tài Xế & Xem đánh giá
     const [isDriverModalOpen, setIsDriverModalOpen] = useState(false);
     const [editingDriver, setEditingDriver] = useState(null);
+    const [reviewingDriver, setReviewingDriver] = useState(null);
     const [driverAvatarFile, setDriverAvatarFile] = useState(null);
     const [driverAvatarPreview, setDriverAvatarPreview] = useState('');
     const [isUploadingDriverAvatar, setIsUploadingDriverAvatar] = useState(false);
@@ -892,20 +894,32 @@ export default function AdminDashboardPage() {
                                             </div>
                                         </div>
 
-                                        {/* NÚT THAO TÁC DUYỆT / SỬA / XÓA */}
-                                        <div className="flex items-center justify-between gap-1.5 pt-1">
-                                            <div className="flex items-center justify-between gap-1.5 w-full">
-                                                <button
-                                                    type="button"
-                                                    onClick={() => handleToggleDriverStatus(driver.id, driver.fullName, driver.isActive)}
-                                                    className={`py-1.5 px-2.5 rounded-lg text-xs font-bold transition-all shadow-md cursor-pointer ${
-                                                        driver.isActive
-                                                            ? 'bg-amber-950/80 hover:bg-amber-900 text-amber-300 border border-amber-800'
-                                                            : 'bg-emerald-950/80 hover:bg-emerald-900 text-emerald-300 border border-emerald-800'
-                                                    }`}
-                                                >
-                                                    {driver.isActive ? 'Tạm ngưng' : 'Kích hoạt'}
-                                                </button>
+                                        {/* NÚT THAO TÁC XEM ĐÁNH GIÁ / DUYỆT / SỬA / XÓA */}
+                                        <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1">
+                                            <div className="flex flex-wrap items-center justify-between gap-1.5 w-full">
+                                                <div className="flex items-center gap-1.5">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleToggleDriverStatus(driver.id, driver.fullName, driver.isActive)}
+                                                        className={`py-1.5 px-2.5 rounded-lg text-xs font-bold transition-all shadow-md cursor-pointer ${
+                                                            driver.isActive
+                                                                ? 'bg-amber-950/80 hover:bg-amber-900 text-amber-300 border border-amber-800'
+                                                                : 'bg-emerald-950/80 hover:bg-emerald-900 text-emerald-300 border border-emerald-800'
+                                                        }`}
+                                                    >
+                                                        {driver.isActive ? 'Tạm ngưng' : 'Kích hoạt'}
+                                                    </button>
+
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setReviewingDriver(driver)}
+                                                        className="py-1.5 px-2.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 text-xs font-bold border border-amber-600/50 transition-all cursor-pointer inline-flex items-center gap-1"
+                                                        title="Xem danh sách đánh giá và góp ý của khách hàng"
+                                                    >
+                                                        <span>★</span>
+                                                        <span>Xem đánh giá</span>
+                                                    </button>
+                                                </div>
                                                 <div className="flex items-center gap-1.5">
                                                     <button
                                                         type="button"
@@ -1775,6 +1789,15 @@ export default function AdminDashboardPage() {
                     </div>
                 </div>
             )}
+
+            {/* MODAL XEM ĐÁNH GIÁ TÀI XẾ (ADMIN KÈM BEARER TOKEN ĐỂ XEM ĐẦY ĐỦ COMMENT) */}
+            <DriverReviewsModal
+                isOpen={Boolean(reviewingDriver)}
+                onClose={() => setReviewingDriver(null)}
+                driver={reviewingDriver}
+                includeAuth={true}
+                authScope="admin"
+            />
         </div>
     );
 }

@@ -2,6 +2,9 @@ import React, { useState, useEffect } from 'react';
 import { DEFAULT_PROMOTION_TRIPS } from '../services/promotionTrip.service';
 import { ENV } from '../config/env.config';
 import { driverService } from '../services/driverService';
+import { reviewService, formatReviewedAt } from '../services/review.service';
+import StarRating from './StarRating';
+import DriverReviewsModal from './DriverReviewsModal';
 
 export const DRIVERS_LIST = [
     {
@@ -64,6 +67,9 @@ export default function PricingAndDrivers({ onSelectDriver, onSelectFixedTrip })
     const [promotionTrips, setPromotionTrips] = useState(DEFAULT_PROMOTION_TRIPS);
     const [isLoadingPromotions, setIsLoadingPromotions] = useState(false);
     const [drivers, setDrivers] = useState(DRIVERS_LIST);
+    // Map lưu điểm trung bình, tổng số đánh giá & đánh giá nổi bật theo từng driverId
+    const [driverReviewMap, setDriverReviewMap] = useState({});
+    const [reviewModalDriver, setReviewModalDriver] = useState(null);
 
     useEffect(() => {
         let isMounted = true;
@@ -112,6 +118,39 @@ export default function PricingAndDrivers({ onSelectDriver, onSelectFixedTrip })
             isMounted = false;
         };
     }, []);
+
+    // Tải đánh giá nổi bật & điểm trung bình (averageRating) cho từng hồ sơ tài xế
+    useEffect(() => {
+        let isMounted = true;
+        if (!Array.isArray(drivers) || drivers.length === 0) return;
+
+        async function fetchReviewsForDrivers() {
+            const entries = await Promise.all(
+                drivers.map(async (d) => {
+                    const id = String(d.id);
+                    const [summary, featured] = await Promise.all([
+                        reviewService.getDriverReviews(id, { page: 0, size: 10 }).catch(() => null),
+                        reviewService.getFeaturedReviews({ driverId: id, limit: 3 }).catch(() => []),
+                    ]);
+                    return [
+                        id,
+                        {
+                            averageRating: summary?.averageRating ?? null,
+                            totalReviews: typeof summary?.totalReviews === 'number' ? summary.totalReviews : null,
+                            featured: Array.isArray(featured) ? featured : [],
+                        },
+                    ];
+                })
+            );
+            if (isMounted) {
+                setDriverReviewMap(Object.fromEntries(entries));
+            }
+        }
+        fetchReviewsForDrivers();
+        return () => {
+            isMounted = false;
+        };
+    }, [drivers]);
 
     const handleSelectPackage = (plan) => {
         const parsedTravelTime = typeof plan.travelTime === 'number'
@@ -327,6 +366,15 @@ export default function PricingAndDrivers({ onSelectDriver, onSelectFixedTrip })
                 <div className={`flex flex-wrap justify-center gap-6 items-stretch ${drivers.length === 1 ? 'max-w-md mx-auto' : ''}`}>
                     {drivers.map((driver) => {
                         const isMainDriver = driver.id === '1' || String(driver.id) === '1' || (driver.tag && driver.tag.includes('nhất'));
+                        const reviewMeta = driverReviewMap[String(driver.id)];
+                        const hasReviewSummary = reviewMeta && reviewMeta.totalReviews !== null;
+                        const displayRating =
+                            hasReviewSummary && reviewMeta.totalReviews > 0 && reviewMeta.averageRating !== null
+                                ? Number(reviewMeta.averageRating).toFixed(1)
+                                : !hasReviewSummary
+                                    ? driver.rating
+                                    : null;
+                        const featuredList = reviewMeta?.featured || [];
 
                         return (
                             <div
@@ -389,10 +437,26 @@ export default function PricingAndDrivers({ onSelectDriver, onSelectFixedTrip })
 
                                             {/* Rating & Chuyến đi */}
                                             <div className="flex flex-wrap items-center gap-2 mt-1.5">
-                                                <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-400 font-bold text-xs">
-                                                    <span>★</span>
-                                                    <span>{driver.rating}</span>
-                                                </div>
+                                                {displayRating !== null ? (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setReviewModalDriver(driver)}
+                                                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-400 font-bold text-xs cursor-pointer transition-colors"
+                                                        title="Xem chi tiết đánh giá tài xế"
+                                                    >
+                                                        <span>★</span>
+                                                        <span>{displayRating}</span>
+                                                        {hasReviewSummary && (
+                                                            <span className="text-[10px] font-normal text-amber-300/80">
+                                                                ({reviewMeta.totalReviews})
+                                                            </span>
+                                                        )}
+                                                    </button>
+                                                ) : (
+                                                    <span className="text-[11px] text-slate-400 italic bg-slate-800/60 px-2 py-0.5 rounded-md border border-slate-700/60">
+                                                        Chưa có đánh giá
+                                                    </span>
+                                                )}
                                                 <span className="text-xs text-slate-400 font-medium">
                                                     {driver.tripsCount.toLocaleString('vi-VN')} chuyến
                                                 </span>
@@ -447,6 +511,51 @@ export default function PricingAndDrivers({ onSelectDriver, onSelectFixedTrip })
                                             {driver.tag}
                                         </span>
                                     </div>
+
+                                    {/* Đánh giá nổi bật trên hồ sơ tài xế (API GET /reviews/featured?driverId=...) */}
+                                    {featuredList.length > 0 && (
+                                        <div className="mt-4 p-3 rounded-2xl bg-gradient-to-br from-amber-950/25 via-slate-950/70 to-slate-950/90 border border-amber-700/35 space-y-2">
+                                            <div className="flex items-center justify-between gap-2">
+                                                <span className="text-[11px] font-bold uppercase tracking-wider text-amber-400 flex items-center gap-1">
+                                                    <span>★</span>
+                                                    <span>Đánh giá nổi bật</span>
+                                                </span>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setReviewModalDriver(driver)}
+                                                    className="text-[11px] font-semibold text-amber-300 hover:text-amber-200 underline cursor-pointer"
+                                                >
+                                                    Xem thêm
+                                                </button>
+                                            </div>
+
+                                            <div className="space-y-1.5">
+                                                {featuredList.slice(0, 2).map((rev, rIdx) => {
+                                                    const timeStr = formatReviewedAt(rev.reviewedAt);
+                                                    return (
+                                                        <div
+                                                            key={rIdx}
+                                                            className="p-2 rounded-xl bg-slate-900/80 border border-slate-800/80 space-y-1 text-xs"
+                                                        >
+                                                            <div className="flex items-center justify-between gap-2">
+                                                                <StarRating rating={rev.rating} sizeClass="w-3 h-3" />
+                                                                {timeStr && (
+                                                                    <span className="text-[10px] text-slate-400 font-mono">
+                                                                        {timeStr}
+                                                                    </span>
+                                                                )}
+                                                            </div>
+                                                            {rev.comment && (
+                                                                <p className="text-[11px] text-slate-300 italic line-clamp-2">
+                                                                    &ldquo;{rev.comment}&rdquo;
+                                                                </p>
+                                                            )}
+                                                        </div>
+                                                    );
+                                                })}
+                                            </div>
+                                        </div>
+                                    )}
                                 </div>
 
                                 {/* Nút hành động kép: Gọi trực tiếp + Chọn tài xế */}
@@ -491,6 +600,14 @@ export default function PricingAndDrivers({ onSelectDriver, onSelectFixedTrip })
                     })}
                 </div>
             </section>
+
+            {/* Modal xem tất cả đánh giá của tài xế */}
+            <DriverReviewsModal
+                isOpen={Boolean(reviewModalDriver)}
+                onClose={() => setReviewModalDriver(null)}
+                driver={reviewModalDriver}
+                includeAuth={false}
+            />
         </div>
     );
 }
