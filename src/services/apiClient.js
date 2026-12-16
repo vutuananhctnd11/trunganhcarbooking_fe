@@ -155,10 +155,10 @@ export class ApiClient {
         }
     }
 
-    buildHeaders(customHeaders, scope = 'auto', skipAuthHeaders = false) {
+    buildHeaders(customHeaders, scope = 'auto', skipAuthHeaders = false, hasJsonBody = false) {
         const baseHeaders = {
             Accept: 'application/json',
-            ...(skipAuthHeaders ? {} : { 'Content-Type': 'application/json' }),
+            ...(hasJsonBody || !skipAuthHeaders ? { 'Content-Type': 'application/json' } : {}),
             ...customHeaders,
         };
         const headers = new Headers(baseHeaders);
@@ -257,7 +257,7 @@ export class ApiClient {
     async post(endpoint, body, options = {}) {
         const { headers: customHeaders, authScope, skipAuthRedirect, skipAuthHeaders, ...fetchOptions } = options;
         const url = this.buildUrl(endpoint);
-        const headers = this.buildHeaders(customHeaders, authScope, Boolean(skipAuthHeaders));
+        const headers = this.buildHeaders(customHeaders, authScope, Boolean(skipAuthHeaders), body !== undefined);
         const response = await fetch(url, {
             ...fetchOptions,
             method: 'POST',
@@ -267,10 +267,11 @@ export class ApiClient {
         return this.handleResponse(response, { url, authScope, skipAuthRedirect });
     }
 
-    async upload(endpoint, formData, params, options) {
+    async upload(endpoint, formData, params, options = {}) {
+        const { headers: customHeaders, authScope, skipAuthRedirect, ...fetchOptions } = options;
         const url = this.buildUrl(endpoint, params);
-        const headers = new Headers(options?.headers);
-        const token = this.getAuthToken(options?.authScope);
+        const headers = new Headers(customHeaders);
+        const token = this.getAuthToken(authScope);
         if (token && !headers.has('Authorization')) {
             headers.set('Authorization', `Bearer ${token}`);
         }
@@ -282,35 +283,37 @@ export class ApiClient {
         }
         // Không set 'Content-Type': 'application/json' để fetch tự tạo multipart/form-data kèm boundary
         const response = await fetch(url, {
-            ...options,
+            ...fetchOptions,
             method: 'POST',
             headers,
             body: formData,
         });
-        return this.handleResponse(response, { url, authScope: options?.authScope, skipAuthRedirect: options?.skipAuthRedirect });
+        return this.handleResponse(response, { url, authScope, skipAuthRedirect });
     }
 
-    async put(endpoint, body, options) {
+    async put(endpoint, body, options = {}) {
+        const { headers: customHeaders, authScope, skipAuthRedirect, skipAuthHeaders, ...fetchOptions } = options;
         const url = this.buildUrl(endpoint);
-        const headers = this.buildHeaders(options?.headers, options?.authScope);
+        const headers = this.buildHeaders(customHeaders, authScope, Boolean(skipAuthHeaders), body !== undefined);
         const response = await fetch(url, {
-            ...options,
+            ...fetchOptions,
             method: 'PUT',
             headers,
             body: body !== undefined ? JSON.stringify(body) : undefined,
         });
-        return this.handleResponse(response, { url, authScope: options?.authScope, skipAuthRedirect: options?.skipAuthRedirect });
+        return this.handleResponse(response, { url, authScope, skipAuthRedirect });
     }
 
-    async delete(endpoint, options) {
+    async delete(endpoint, options = {}) {
+        const { headers: customHeaders, authScope, skipAuthRedirect, skipAuthHeaders, ...fetchOptions } = options;
         const url = this.buildUrl(endpoint);
-        const headers = this.buildHeaders(options?.headers, options?.authScope);
+        const headers = this.buildHeaders(customHeaders, authScope, Boolean(skipAuthHeaders), false);
         const response = await fetch(url, {
-            ...options,
+            ...fetchOptions,
             method: 'DELETE',
             headers,
         });
-        return this.handleResponse(response, { url, authScope: options?.authScope, skipAuthRedirect: options?.skipAuthRedirect });
+        return this.handleResponse(response, { url, authScope, skipAuthRedirect });
     }
 
     async handleResponse(response, metaOptions = {}) {
