@@ -182,7 +182,10 @@ export class ApiClient {
 
     buildUrl(endpoint, params) {
         const cleanEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
-        const url = new URL(`${this.baseUrl}${cleanEndpoint}`);
+        const rawPath = `${this.baseUrl}${cleanEndpoint}`;
+        const url = /^https?:\/\//i.test(rawPath)
+            ? new URL(rawPath)
+            : new URL(rawPath, typeof window !== 'undefined' ? window.location.origin : 'http://localhost');
         if (params) {
             Object.entries(params).forEach(([key, value]) => {
                 if (value !== undefined && value !== null && value !== '') {

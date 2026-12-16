@@ -155,6 +155,12 @@ export function calculateAvailableSlots(busyTrips, dateStr = '') {
 }
 // 1. Key chuyên dùng để hiển thị bản đồ (Map Tiles / Vector Style)
 export function getVietmapMapKey() {
+    if (typeof window !== 'undefined' && window.APP_CONFIG) {
+        if (window.APP_CONFIG.VITE_VIEW_VIETMAP_API_KEY)
+            return window.APP_CONFIG.VITE_VIEW_VIETMAP_API_KEY;
+        if (window.APP_CONFIG.VITE_VIETMAP_API_KEY)
+            return window.APP_CONFIG.VITE_VIETMAP_API_KEY;
+    }
     try {
         if (typeof import.meta !== 'undefined' && import.meta.env) {
             const env = import.meta.env;
@@ -179,6 +185,10 @@ export function getVietmapMapKey() {
 }
 // 2. Key chuyên dùng để gọi các REST API (Routing, Autocomplete, Place, Reverse Geocoding)
 export function getVietmapServicesKey() {
+    if (typeof window !== 'undefined' && window.APP_CONFIG) {
+        if (window.APP_CONFIG.VITE_VIETMAP_API_KEY)
+            return window.APP_CONFIG.VITE_VIETMAP_API_KEY;
+    }
     try {
         if (typeof import.meta !== 'undefined' && import.meta.env) {
             const env = import.meta.env;
