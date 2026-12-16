@@ -435,7 +435,7 @@ export default function HomePage() {
             </section>
 
             {/* Footer Chân Trang */}
-            <footer className="border-t border-slate-800 bg-slate-950 py-10">
+            <footer className="border-t border-slate-800 bg-slate-950 pt-10 pb-20 sm:pb-10">
                 <div className="max-w-7xl mx-auto px-4 flex flex-col items-center text-center space-y-4">
                     <div className="flex items-center gap-3">
                         <img
@@ -452,7 +452,7 @@ export default function HomePage() {
                         Dịch vụ đặt xe VinFast cao cấp tại Hà Nội, Nam Định & các tỉnh lân cận. Cam kết mang đến trải nghiệm êm ái, lịch sự, an toàn cho mọi gia đình.
                     </p>
 
-                    <div className="flex items-center gap-3 text-xs text-slate-400 py-1">
+                    <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-2 text-xs text-slate-400 py-1">
                         <Link to="/driver/schedule" className="hover:text-red-400 transition-colors no-underline">
                             Cổng Tài Xế
                         </Link>

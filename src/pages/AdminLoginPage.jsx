@@ -38,23 +38,6 @@ export default function AdminLoginPage() {
         }
     };
 
-    const handleDemoAdminLogin = async () => {
-        setErrorMessage('');
-        setIsLoading(true);
-        try {
-            const res = await adminService.loginDemoAdmin();
-            if (res.success) {
-                navigate(redirectPath, { replace: true });
-            } else {
-                setErrorMessage(res.message || 'Không thể đăng nhập Admin mẫu (Demo).');
-            }
-        } catch (err) {
-            setErrorMessage(err?.message || 'Lỗi kết nối máy chủ.');
-        } finally {
-            setIsLoading(false);
-        }
-    };
-
     return (
         <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col items-center justify-center p-4 sm:p-6 selection:bg-red-600 selection:text-white">
             <div className="w-full max-w-md mb-4 flex items-center justify-between">
@@ -117,37 +100,6 @@ export default function AdminLoginPage() {
                 )}
 
                 <form onSubmit={handleAdminLogin} className="p-6 space-y-4">
-                    {/* Nút Demo Admin */}
-                    <div className="p-3 rounded-xl bg-gradient-to-r from-red-950/40 via-slate-900 to-slate-900 border border-red-900/40 flex items-center justify-between gap-3">
-                        <div className="min-w-0">
-                            <div className="flex items-center gap-1.5">
-                                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                                <p className="text-xs font-semibold text-white truncate">
-                                    Tài khoản Admin mẫu
-                                </p>
-                            </div>
-                            <p className="text-[11px] text-slate-400 truncate">
-                                Đăng nhập nhanh lấy quyền Quản trị (Demo)
-                            </p>
-                        </div>
-                        <button
-                            type="button"
-                            onClick={handleDemoAdminLogin}
-                            disabled={isLoading}
-                            className="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-bold transition-all shadow-md shadow-red-950/50 flex-shrink-0 cursor-pointer disabled:opacity-50"
-                        >
-                            Vào Admin mẫu
-                        </button>
-                    </div>
-
-                    <div className="relative flex items-center justify-center">
-                        <div className="border-t border-slate-800 w-full" />
-                        <span className="bg-slate-900 px-3 text-[11px] text-slate-500 uppercase font-semibold whitespace-nowrap">
-                            hoặc đăng nhập Admin
-                        </span>
-                        <div className="border-t border-slate-800 w-full" />
-                    </div>
-
                     <div>
                         <label className="block text-xs font-semibold text-slate-300 mb-1.5">
                             Số điện thoại Quản trị viên

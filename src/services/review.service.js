@@ -54,7 +54,8 @@ export class ReviewService {
             };
         } catch (err) {
             if (err instanceof ApiException) {
-                const errorCode = err.data?.errorCode || (err.status === 404 ? 'TRIP_NOT_FOUND' : 'BAD_REQUEST');
+                const defaultCode = err.status === 404 ? 'TRIP_NOT_FOUND' : err.status === 401 ? 'UNAUTHORIZED' : err.status === 403 ? 'FORBIDDEN' : 'BAD_REQUEST';
+                const errorCode = err.data?.errorCode || defaultCode;
                 throw new ApiException(err.message, err.status, { ...err.data, errorCode });
             }
             throw err;
@@ -92,15 +93,18 @@ export class ReviewService {
             const data = res?.data || res || {};
             return {
                 driverId: data.driverId ?? driverId,
+                driver: data.driver || null,
                 averageRating: data.averageRating ?? null,
                 totalReviews: typeof data.totalReviews === 'number' ? data.totalReviews : 0,
                 page: typeof data.page === 'number' ? data.page : safePage,
                 size: typeof data.size === 'number' ? data.size : safeSize,
+                featuredReview: data.featuredReview ?? null,
                 reviews: Array.isArray(data.reviews) ? data.reviews : [],
             };
         } catch (err) {
             if (err instanceof ApiException) {
-                const errorCode = err.data?.errorCode || (err.status === 404 ? 'DRIVER_NOT_FOUND' : 'BAD_REQUEST');
+                const defaultCode = err.status === 404 ? 'DRIVER_NOT_FOUND' : err.status === 401 ? 'UNAUTHORIZED' : err.status === 403 ? 'FORBIDDEN' : 'BAD_REQUEST';
+                const errorCode = err.data?.errorCode || defaultCode;
                 throw new ApiException(err.message, err.status, { ...err.data, errorCode });
             }
             throw err;
@@ -138,7 +142,8 @@ export class ReviewService {
             return Array.isArray(list) ? list : [];
         } catch (err) {
             if (err instanceof ApiException) {
-                const errorCode = err.data?.errorCode || 'BAD_REQUEST';
+                const defaultCode = err.status === 404 ? 'DRIVER_NOT_FOUND' : err.status === 401 ? 'UNAUTHORIZED' : err.status === 403 ? 'FORBIDDEN' : 'BAD_REQUEST';
+                const errorCode = err.data?.errorCode || defaultCode;
                 throw new ApiException(err.message, err.status, { ...err.data, errorCode });
             }
             throw err;

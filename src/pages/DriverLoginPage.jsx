@@ -48,23 +48,6 @@ export default function DriverLoginPage() {
         }
     };
 
-    const handleDemoLogin = async () => {
-        setErrorMessage('');
-        setIsLoading(true);
-        try {
-            const driver = await driverService.loginAsDemo();
-            if (driver) {
-                navigate(redirectPath, { replace: true });
-            } else {
-                setErrorMessage('Không thể đăng nhập tài khoản mẫu.');
-            }
-        } catch (err) {
-            setErrorMessage(err?.message || 'Lỗi kết nối máy chủ.');
-        } finally {
-            setIsLoading(false);
-        }
-    };
-
     const handleRegister = async (e) => {
         e.preventDefault();
         setErrorMessage('');
@@ -189,36 +172,6 @@ export default function DriverLoginPage() {
 
                 {activeTab === 'LOGIN' ? (
                     <form onSubmit={handleLogin} className="p-6 space-y-4">
-                        <div className="p-3 rounded-xl bg-gradient-to-r from-red-950/40 via-slate-900 to-amber-950/30 border border-red-900/40 flex items-center justify-between gap-3">
-                            <div className="min-w-0">
-                                <div className="flex items-center gap-1.5">
-                                    <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                                    <p className="text-xs font-semibold text-white truncate">
-                                        Tài xế mẫu: Trung Anh
-                                    </p>
-                                </div>
-                                <p className="text-[11px] text-slate-400 truncate">
-                                    SĐT: 0362.882.882 • Đăng nhập nhanh (Demo)
-                                </p>
-                            </div>
-                            <button
-                                type="button"
-                                onClick={handleDemoLogin}
-                                disabled={isLoading}
-                                className="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-bold transition-all shadow-md shadow-red-950/50 flex-shrink-0 cursor-pointer disabled:opacity-50"
-                            >
-                                Đăng nhập mẫu
-                            </button>
-                        </div>
-
-                        <div className="relative flex items-center justify-center">
-                            <div className="border-t border-slate-800 w-full" />
-                            <span className="bg-slate-900 px-3 text-[11px] text-slate-500 uppercase font-semibold whitespace-nowrap">
-                                hoặc nhập SĐT & Mật khẩu
-                            </span>
-                            <div className="border-t border-slate-800 w-full" />
-                        </div>
-
                         <div>
                             <label className="block text-xs font-semibold text-slate-300 mb-1.5">
                                 Số điện thoại tài xế

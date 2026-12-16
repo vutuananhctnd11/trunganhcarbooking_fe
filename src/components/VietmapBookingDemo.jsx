@@ -380,10 +380,18 @@ export default function VietmapBookingDemo({ initialDriverId, fixedTripData }) {
         };
     }, [showScheduleModal, bookingSuccessData]);
     const [scheduleData, setScheduleData] = useState(null);
+    const [expandedSlotGroupKey, setExpandedSlotGroupKey] = useState(null);
     const [isLoadingSchedule, setIsLoadingSchedule] = useState(false);
     const [scheduleError, setScheduleError] = useState(null);
+    const inFlightScheduleKeyRef = useRef(null);
     // Call API lấy lịch trình lái xe: http://localhost:8080/api/v1/drivers/{driverId}/schedule?date={date}
-    const fetchDriverSchedule = async (dId, dateStr) => {
+    const fetchDriverSchedule = async (dId, dateStr, force = false) => {
+        if (!dId || !dateStr) return;
+        const requestKey = `${dId}_${dateStr}`;
+        if (!force && inFlightScheduleKeyRef.current === requestKey) {
+            return;
+        }
+        inFlightScheduleKeyRef.current = requestKey;
         setIsLoadingSchedule(true);
         setScheduleError(null);
         try {
@@ -442,6 +450,9 @@ export default function VietmapBookingDemo({ initialDriverId, fixedTripData }) {
             });
         }
         finally {
+            if (inFlightScheduleKeyRef.current === requestKey) {
+                inFlightScheduleKeyRef.current = null;
+            }
             setIsLoadingSchedule(false);
         }
     };
@@ -474,9 +485,10 @@ export default function VietmapBookingDemo({ initialDriverId, fixedTripData }) {
 
     // Mở popup xem lịch và luôn gọi lại API lấy dữ liệu lịch trình mới nhất
     const handleOpenScheduleModal = () => {
+        setExpandedSlotGroupKey(null);
         setShowScheduleModal(true);
         if (driverId && pickupDate) {
-            fetchDriverSchedule(driverId, pickupDate);
+            fetchDriverSchedule(driverId, pickupDate, true);
         }
     };
     // Kiểm tra khung giờ trùng lịch với API schedule
@@ -2082,7 +2094,6 @@ export default function VietmapBookingDemo({ initialDriverId, fixedTripData }) {
                               type="button"
                               onClick={() => {
                                 handlePickupDateChange(d.key);
-                                fetchDriverSchedule(driverId, d.key);
                               }}
                               className={`shrink-0 px-2.5 py-1.5 rounded-xl text-center border transition-all cursor-pointer snap-start active:scale-95 ${
                                 isAct
@@ -2114,30 +2125,25 @@ export default function VietmapBookingDemo({ initialDriverId, fixedTripData }) {
                       </div>
 
                       {busyTrips.length > 0 ? (
-                        <div className="space-y-1.5">
+                        <div className="grid grid-cols-2 gap-1.5 sm:gap-2">
                           {busyTrips.map((trip, idx) => (
                             <div
                               key={trip.trip_id || idx}
-                              className="p-2.5 rounded-xl bg-gradient-to-r from-red-950/40 to-slate-950/70 border border-red-900/60 flex items-center justify-between gap-2 text-xs"
+                              className="p-2 rounded-xl bg-gradient-to-r from-red-950/45 to-slate-950/75 border border-red-900/60 min-w-0 space-y-1"
                             >
-                              <div className="space-y-0.5 min-w-0 flex-1">
-                                <div className="flex items-center gap-2">
-                                  <span className="font-mono text-rose-300 bg-red-950/90 px-2 py-0.5 rounded-lg border border-red-800 font-bold text-xs shrink-0">
-                                    {trip.time_display}
-                                  </span>
-                                  {trip.trip_id && (
-                                    <span className="text-[10px] text-slate-400 font-medium truncate">#{trip.trip_id}</span>
-                                  )}
-                                </div>
-                                <p className="text-[11px] text-slate-200 truncate mt-0.5">
-                                  <span className="text-slate-400 mr-1">Tuyến:</span>
-                                  <strong className="text-white font-medium">{trip.route}</strong>
-                                </p>
+                              <div className="flex items-center justify-between gap-1">
+                                <span className="font-mono text-rose-300 bg-red-950/90 px-1.5 py-0.5 rounded-md border border-red-800/80 font-bold text-[11px] sm:text-xs truncate">
+                                  {trip.time_display}
+                                </span>
+                                <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-red-900/70 text-red-300 border border-red-800/80 shrink-0">
+                                  Bận
+                                </span>
                               </div>
-
-                              <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-red-900/70 text-red-300 border border-red-800 whitespace-nowrap shrink-0">
-                                Đã bận
-                              </span>
+                              {trip.route && (
+                                <p className="text-[10px] sm:text-[11px] text-slate-300 truncate" title={trip.route}>
+                                  {trip.route}
+                                </p>
+                              )}
                             </div>
                           ))}
                         </div>
@@ -2167,35 +2173,145 @@ export default function VietmapBookingDemo({ initialDriverId, fixedTripData }) {
                           Đang tải lịch trình tài xế...
                         </div>
                       ) : availableSlots.length > 0 ? (
-                        <div className="grid grid-cols-4 sm:grid-cols-5 md:grid-cols-6 gap-2">
-                          {availableSlots.map((slot, sIdx) => {
-                            const isSelected = pickupTimeStr === slot;
-                            return (
-                              <button
-                                key={sIdx}
-                                type="button"
-                                onClick={() => {
-                                  setPickupTimeStr(slot);
-                                  if (typeof navigator !== 'undefined' && navigator.vibrate) {
-                                    try { navigator.vibrate(30); } catch {}
-                                  }
-                                }}
-                                className={`py-2 px-1 rounded-xl text-center border transition-all cursor-pointer min-h-[46px] flex flex-col items-center justify-center active:scale-92 ${
-                                  isSelected
-                                    ? 'bg-emerald-600 text-white border-emerald-400 shadow-lg shadow-emerald-950/60 ring-2 ring-emerald-400/50 scale-102'
-                                    : 'bg-slate-800/90 hover:bg-emerald-950/70 text-slate-200 hover:text-emerald-300 border-slate-700/80 hover:border-emerald-700'
-                                }`}
-                              >
-                                <span className="block font-mono font-bold text-sm sm:text-base leading-tight">
-                                  {slot}
-                                </span>
-                                <span className="text-[10px] opacity-80 block mt-0.5 whitespace-nowrap">
-                                  {isSelected ? '✓ Đã chọn' : 'Trống'}
-                                </span>
-                              </button>
-                            );
-                          })}
-                        </div>
+                        (() => {
+                          const getPeriodInfo = (hour) => {
+                            if (hour >= 5 && hour <= 11) return { id: 'MORNING', label: 'Buổi sáng', icon: '🌅' };
+                            if (hour >= 12 && hour <= 17) return { id: 'AFTERNOON', label: 'Buổi chiều', icon: '☀️' };
+                            if (hour >= 18 && hour <= 23) return { id: 'EVENING', label: 'Buổi tối', icon: '🌙' };
+                            return { id: 'NIGHT', label: 'Ban đêm', icon: '🌌' };
+                          };
+
+                          const parsed = availableSlots
+                            .map((s) => {
+                              const [h, m] = String(s).split(':').map(Number);
+                              if (isNaN(h) || isNaN(m)) return null;
+                              const label = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+                              return { label, hour: h, minutes: h * 60 + m, period: getPeriodInfo(h) };
+                            })
+                            .filter(Boolean)
+                            .sort((a, b) => a.minutes - b.minutes);
+
+                          let step = 30;
+                          for (let i = 1; i < parsed.length; i++) {
+                            const diff = parsed[i].minutes - parsed[i - 1].minutes;
+                            if (diff > 0 && diff < step) step = diff;
+                          }
+
+                          const groups = [];
+                          if (parsed.length > 0) {
+                            let curGroup = {
+                              key: `${parsed[0].period.id}_${parsed[0].label}`,
+                              period: parsed[0].period,
+                              slots: [parsed[0].label],
+                              lastMinutes: parsed[0].minutes,
+                            };
+
+                            for (let i = 1; i < parsed.length; i++) {
+                              const item = parsed[i];
+                              const samePeriod = item.period.id === curGroup.period.id;
+                              const isContinuous = item.minutes - curGroup.lastMinutes <= step;
+                              if (samePeriod && isContinuous) {
+                                curGroup.slots.push(item.label);
+                                curGroup.lastMinutes = item.minutes;
+                              } else {
+                                groups.push(curGroup);
+                                curGroup = {
+                                  key: `${item.period.id}_${item.label}`,
+                                  period: item.period,
+                                  slots: [item.label],
+                                  lastMinutes: item.minutes,
+                                };
+                              }
+                            }
+                            groups.push(curGroup);
+                          }
+
+                          return (
+                            <div className="space-y-2">
+                              {groups.map((grp) => {
+                                const startTime = grp.slots[0];
+                                const endTime = grp.slots[grp.slots.length - 1];
+                                const rangeTitle = startTime === endTime ? startTime : `${startTime} – ${endTime}`;
+                                const isExpanded = expandedSlotGroupKey === grp.key;
+                                const hasSelectedInGroup = grp.slots.includes(pickupTimeStr);
+
+                                return (
+                                  <div
+                                    key={grp.key}
+                                    className={`rounded-2xl border transition-all overflow-hidden ${
+                                      hasSelectedInGroup
+                                        ? 'bg-emerald-950/35 border-emerald-600/70'
+                                        : isExpanded
+                                          ? 'bg-slate-800/70 border-slate-700'
+                                          : 'bg-slate-950/70 border-slate-800 hover:border-slate-700'
+                                    }`}
+                                  >
+                                    <button
+                                      type="button"
+                                      onClick={() => setExpandedSlotGroupKey(isExpanded ? null : grp.key)}
+                                      className="w-full px-3.5 py-3 flex items-center justify-between gap-2 text-left cursor-pointer"
+                                    >
+                                      <div className="flex items-center gap-2.5 min-w-0">
+                                        <span className="text-base leading-none shrink-0">{grp.period.icon}</span>
+                                        <div className="min-w-0">
+                                          <div className="flex items-center gap-2 flex-wrap">
+                                            <span className="text-xs font-bold text-slate-300">
+                                              {grp.period.label}:
+                                            </span>
+                                            <span className="font-mono font-extrabold text-sm text-emerald-400">
+                                              {rangeTitle}
+                                            </span>
+                                          </div>
+                                          <p className="text-[11px] text-slate-400 mt-0.5">
+                                            {hasSelectedInGroup
+                                              ? `✓ Đang chọn ${pickupTimeStr} • Bấm để đổi giờ`
+                                              : `${grp.slots.length} mốc giờ trống • Chạm để chọn`}
+                                          </p>
+                                        </div>
+                                      </div>
+
+                                      <svg
+                                        className={`w-4 h-4 text-slate-400 shrink-0 transition-transform duration-200 ${isExpanded ? 'rotate-180 text-emerald-400' : ''}`}
+                                        fill="none"
+                                        viewBox="0 0 24 24"
+                                        stroke="currentColor"
+                                      >
+                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+                                      </svg>
+                                    </button>
+
+                                    {isExpanded && (
+                                      <div className="px-3 pb-3 pt-1 border-t border-slate-800/80 grid grid-cols-4 sm:grid-cols-5 md:grid-cols-6 gap-1.5">
+                                        {grp.slots.map((slot) => {
+                                          const isSelected = pickupTimeStr === slot;
+                                          return (
+                                            <button
+                                              key={slot}
+                                              type="button"
+                                              onClick={() => {
+                                                setPickupTimeStr(slot);
+                                                if (typeof navigator !== 'undefined' && navigator.vibrate) {
+                                                  try { navigator.vibrate(30); } catch {}
+                                                }
+                                              }}
+                                              className={`py-2 px-1 rounded-xl text-center border transition-all cursor-pointer min-h-[42px] flex items-center justify-center font-mono font-bold text-xs sm:text-sm active:scale-95 ${
+                                                isSelected
+                                                  ? 'bg-emerald-600 text-white border-emerald-400 shadow-md ring-2 ring-emerald-400/40'
+                                                  : 'bg-slate-900 hover:bg-emerald-950/70 text-slate-200 hover:text-emerald-300 border-slate-700/80 hover:border-emerald-700'
+                                              }`}
+                                            >
+                                              {slot}
+                                            </button>
+                                          );
+                                        })}
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          );
+                        })()
                       ) : (
                         <p className="text-xs text-slate-400 italic py-3 text-center">
                           {isTodayModal

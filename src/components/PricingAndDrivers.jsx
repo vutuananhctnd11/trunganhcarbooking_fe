@@ -2,8 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { DEFAULT_PROMOTION_TRIPS } from '../services/promotionTrip.service';
 import { ENV } from '../config/env.config';
 import { driverService } from '../services/driverService';
-import { reviewService, formatReviewedAt } from '../services/review.service';
-import StarRating from './StarRating';
+import DriverReviewCard from './DriverReviewCard';
 import DriverReviewsModal from './DriverReviewsModal';
 
 export const DRIVERS_LIST = [
@@ -67,8 +66,6 @@ export default function PricingAndDrivers({ onSelectDriver, onSelectFixedTrip })
     const [promotionTrips, setPromotionTrips] = useState(DEFAULT_PROMOTION_TRIPS);
     const [isLoadingPromotions, setIsLoadingPromotions] = useState(false);
     const [drivers, setDrivers] = useState(DRIVERS_LIST);
-    // Map lưu điểm trung bình, tổng số đánh giá & đánh giá nổi bật theo từng driverId
-    const [driverReviewMap, setDriverReviewMap] = useState({});
     const [reviewModalDriver, setReviewModalDriver] = useState(null);
 
     useEffect(() => {
@@ -118,39 +115,6 @@ export default function PricingAndDrivers({ onSelectDriver, onSelectFixedTrip })
             isMounted = false;
         };
     }, []);
-
-    // Tải đánh giá nổi bật & điểm trung bình (averageRating) cho từng hồ sơ tài xế
-    useEffect(() => {
-        let isMounted = true;
-        if (!Array.isArray(drivers) || drivers.length === 0) return;
-
-        async function fetchReviewsForDrivers() {
-            const entries = await Promise.all(
-                drivers.map(async (d) => {
-                    const id = String(d.id);
-                    const [summary, featured] = await Promise.all([
-                        reviewService.getDriverReviews(id, { page: 0, size: 10 }).catch(() => null),
-                        reviewService.getFeaturedReviews({ driverId: id, limit: 3 }).catch(() => []),
-                    ]);
-                    return [
-                        id,
-                        {
-                            averageRating: summary?.averageRating ?? null,
-                            totalReviews: typeof summary?.totalReviews === 'number' ? summary.totalReviews : null,
-                            featured: Array.isArray(featured) ? featured : [],
-                        },
-                    ];
-                })
-            );
-            if (isMounted) {
-                setDriverReviewMap(Object.fromEntries(entries));
-            }
-        }
-        fetchReviewsForDrivers();
-        return () => {
-            isMounted = false;
-        };
-    }, [drivers]);
 
     const handleSelectPackage = (plan) => {
         const parsedTravelTime = typeof plan.travelTime === 'number'
@@ -363,24 +327,19 @@ export default function PricingAndDrivers({ onSelectDriver, onSelectFixedTrip })
                     </div>
                 </div>
 
-                <div className={`flex flex-wrap justify-center gap-6 items-stretch ${drivers.length === 1 ? 'max-w-md mx-auto' : ''}`}>
+                <div className={`flex flex-wrap justify-center gap-6 items-stretch ${drivers.length === 1 ? 'max-w-xl mx-auto' : ''}`}>
                     {drivers.map((driver) => {
-                        const isMainDriver = driver.id === '1' || String(driver.id) === '1' || (driver.tag && driver.tag.includes('nhất'));
-                        const reviewMeta = driverReviewMap[String(driver.id)];
-                        const hasReviewSummary = reviewMeta && reviewMeta.totalReviews !== null;
-                        const displayRating =
-                            hasReviewSummary && reviewMeta.totalReviews > 0 && reviewMeta.averageRating !== null
-                                ? Number(reviewMeta.averageRating).toFixed(1)
-                                : !hasReviewSummary
-                                    ? driver.rating
-                                    : null;
-                        const featuredList = reviewMeta?.featured || [];
+                        const isMainDriver = Boolean(driver.isOwner) || driver.id === '1' || String(driver.id) === '1' || (driver.tag && driver.tag.includes('nhất'));
+                        const totalReviews = typeof driver.totalReviews === 'number' ? driver.totalReviews : 0;
+                        const displayRating = typeof driver.rating === 'number' ? driver.rating.toFixed(1) : '5.0';
+                        const totalTrips = typeof driver.totalTrips === 'number' ? driver.totalTrips : (driver.tripsCount ?? 0);
+                        const featuredReview = driver.featuredReview || null;
 
                         return (
                             <div
                                 key={driver.id}
-                                className={`relative rounded-3xl p-6 flex flex-col justify-between transition-all duration-300 w-full ${
-                                    drivers.length > 1 ? 'sm:max-w-sm md:w-[360px]' : 'max-w-md'
+                                className={`relative rounded-2xl sm:rounded-3xl p-3.5 sm:p-6 flex flex-col justify-between transition-all duration-300 w-full ${
+                                    drivers.length > 1 ? 'sm:max-w-md md:w-[420px]' : 'max-w-xl'
                                 } ${
                                     isMainDriver
                                         ? 'bg-gradient-to-b from-slate-900 via-slate-900/95 to-red-950/40 border-2 border-red-500/80 shadow-[0_0_35px_rgba(220,38,38,0.25)] ring-1 ring-red-500/30 md:-translate-y-2'
@@ -389,8 +348,8 @@ export default function PricingAndDrivers({ onSelectDriver, onSelectFixedTrip })
                             >
                                 {/* Badge nổi bật dành riêng cho chủ xe / tài xế chính */}
                                 {isMainDriver && (
-                                    <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 whitespace-nowrap">
-                                        <span className="px-3.5 py-1 rounded-full text-[11px] font-extrabold uppercase tracking-wider bg-gradient-to-r from-red-600 via-rose-500 to-amber-500 text-white shadow-lg shadow-red-900/50 flex items-center gap-1 border border-white/20">
+                                    <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 whitespace-nowrap max-w-[92%]">
+                                        <span className="px-3 sm:px-3.5 py-1 rounded-full text-[10px] sm:text-[11px] font-extrabold uppercase tracking-wider bg-gradient-to-r from-red-600 via-rose-500 to-amber-500 text-white shadow-lg shadow-red-900/50 flex items-center gap-1 border border-white/20 truncate">
                                             <svg className="w-3.5 h-3.5 fill-amber-300" viewBox="0 0 20 20">
                                                 <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" />
                                             </svg>
@@ -401,12 +360,12 @@ export default function PricingAndDrivers({ onSelectDriver, onSelectFixedTrip })
 
                                 <div>
                                     {/* Header tài xế: Avatar, Trạng thái online & Đánh giá */}
-                                    <div className="flex items-start gap-4 pb-4 border-b border-slate-800/80">
+                                    <div className="flex items-center sm:items-start gap-3 sm:gap-4 pb-2.5 sm:pb-4 border-b border-slate-800/80">
                                         <div className="relative shrink-0">
                                             <img
                                                 src={driver.avatar}
                                                 alt={driver.name}
-                                                className={`w-20 h-20 rounded-2xl object-cover shadow-md ${
+                                                className={`w-12 h-12 sm:w-20 sm:h-20 rounded-xl sm:rounded-2xl object-cover shadow-md ${
                                                     isMainDriver
                                                         ? 'ring-2 ring-red-500 ring-offset-2 ring-offset-slate-950'
                                                         : 'ring-2 ring-slate-700 ring-offset-2 ring-offset-slate-950'
@@ -421,7 +380,7 @@ export default function PricingAndDrivers({ onSelectDriver, onSelectFixedTrip })
 
                                         <div className="flex-1 min-w-0">
                                             <div className="flex items-center gap-1.5">
-                                                <h3 className="text-lg font-bold text-white truncate">
+                                                <h3 className="text-base sm:text-xl font-bold text-white truncate">
                                                     {driver.name}
                                                 </h3>
                                                 {/* Badge xác minh danh tính */}
@@ -436,134 +395,91 @@ export default function PricingAndDrivers({ onSelectDriver, onSelectFixedTrip })
                                             </div>
 
                                             {/* Rating & Chuyến đi */}
-                                            <div className="flex flex-wrap items-center gap-2 mt-1.5">
-                                                {displayRating !== null ? (
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => setReviewModalDriver(driver)}
-                                                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-400 font-bold text-xs cursor-pointer transition-colors"
-                                                        title="Xem chi tiết đánh giá tài xế"
-                                                    >
-                                                        <span>★</span>
-                                                        <span>{displayRating}</span>
-                                                        {hasReviewSummary && (
-                                                            <span className="text-[10px] font-normal text-amber-300/80">
-                                                                ({reviewMeta.totalReviews})
-                                                            </span>
-                                                        )}
-                                                    </button>
-                                                ) : (
-                                                    <span className="text-[11px] text-slate-400 italic bg-slate-800/60 px-2 py-0.5 rounded-md border border-slate-700/60">
-                                                        Chưa có đánh giá
-                                                    </span>
-                                                )}
+                                            <div className="flex flex-wrap items-center gap-2 mt-1 sm:mt-1.5">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setReviewModalDriver(driver)}
+                                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-400 font-bold text-xs cursor-pointer transition-colors"
+                                                    title="Xem chi tiết đánh giá tài xế"
+                                                >
+                                                    <span>★</span>
+                                                    <span>{displayRating}</span>
+                                                    {totalReviews > 0 && (
+                                                        <span className="text-[10px] font-normal text-amber-300/80">
+                                                            ({totalReviews})
+                                                        </span>
+                                                    )}
+                                                </button>
                                                 <span className="text-xs text-slate-400 font-medium">
-                                                    {driver.tripsCount.toLocaleString('vi-VN')} chuyến
+                                                    {totalTrips.toLocaleString('vi-VN')} chuyến
                                                 </span>
                                             </div>
                                         </div>
                                     </div>
 
                                     {/* Khối thông tin Phương tiện & Biển số xe dập nổi */}
-                                    <div className="mt-4 p-3.5 rounded-2xl bg-slate-950/70 border border-slate-800/80 space-y-2">
-                                        <div className="flex items-center justify-between text-xs">
-                                            <span className="text-slate-400 flex items-center gap-1.5">
-                                                <svg className="w-4 h-4 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <div className="mt-2.5 sm:mt-4 p-2.5 sm:p-3.5 rounded-xl sm:rounded-2xl bg-slate-950/70 border border-slate-800/80 space-y-1.5 sm:space-y-2">
+                                        <div className="flex items-center justify-between gap-2 text-[11px] sm:text-xs">
+                                            <span className="text-slate-400 flex items-center gap-1.5 shrink-0">
+                                                <svg className="hidden sm:block w-4 h-4 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.75} d="M8 7h8m-8 4h8m-4 4h4M5 3h14a2 2 0 012 2v14a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2z" />
                                                 </svg>
                                                 Dòng xe:
                                             </span>
-                                            <span className="font-bold text-slate-100 truncate ml-2">
+                                            <span className="font-bold text-slate-100 truncate text-right">
                                                 {driver.carModel}
                                             </span>
                                         </div>
 
-                                        <div className="flex items-center justify-between text-xs pt-1 border-t border-slate-800/50">
-                                            <span className="text-slate-400 flex items-center gap-1.5">
-                                                <svg className="w-4 h-4 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                        <div className="flex items-center justify-between gap-2 text-[11px] sm:text-xs pt-1 border-t border-slate-800/50">
+                                            <span className="text-slate-400 flex items-center gap-1.5 shrink-0">
+                                                <svg className="hidden sm:block w-4 h-4 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.75} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
                                                 </svg>
                                                 Biển số xe:
                                             </span>
                                             {/* Biển số chuẩn phong cách phản quang dập nổi */}
-                                            <span className="inline-flex items-center px-2.5 py-0.5 rounded bg-white text-slate-900 font-medium font-bold text-sm tracking-wider shadow-sm border border-slate-300">
+                                            <span className="inline-flex items-center px-2 sm:px-2.5 py-0.5 rounded bg-white text-slate-900 font-bold text-xs sm:text-sm tracking-wider shadow-sm border border-slate-300">
                                                 {driver.plateNumber}
                                             </span>
                                         </div>
                                     </div>
 
-                                    {/* Kinh nghiệm tài xế */}
-                                    <div className="mt-3.5 flex items-start gap-2 text-xs text-slate-300 leading-relaxed">
-                                        <svg className="w-4 h-4 text-red-400 shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-                                        </svg>
-                                        <span>{driver.experience}</span>
-                                    </div>
+                                    {/* Kinh nghiệm / Bio tài xế (gọn 1 dòng trên mobile, 2 dòng trên desktop) */}
+                                    {driver.experience && (
+                                        <p className="mt-2 sm:mt-3 text-[11px] sm:text-xs text-slate-300 leading-relaxed line-clamp-1 sm:line-clamp-2">
+                                            {driver.experience}
+                                        </p>
+                                    )}
 
-                                    {/* Tag ưu điểm */}
-                                    <div className="mt-3">
-                                        <span className={`inline-flex items-center gap-1 px-3 py-1 rounded-full text-[11px] font-semibold ${
-                                            isMainDriver
-                                                ? 'bg-red-950/70 text-red-300 border border-red-800/50'
-                                                : 'bg-emerald-950/70 text-emerald-300 border border-emerald-800/50'
-                                        }`}>
-                                            <span className="w-1.5 h-1.5 rounded-full bg-current"></span>
-                                            {driver.tag}
-                                        </span>
-                                    </div>
-
-                                    {/* Đánh giá nổi bật trên hồ sơ tài xế (API GET /reviews/featured?driverId=...) */}
-                                    {featuredList.length > 0 && (
-                                        <div className="mt-4 p-3 rounded-2xl bg-gradient-to-br from-amber-950/25 via-slate-950/70 to-slate-950/90 border border-amber-700/35 space-y-2">
+                                    {/* Đánh giá nổi bật trên hồ sơ tài xế (trực tiếp từ GET /api/v1/drivers -> featuredReview) */}
+                                    {featuredReview && (
+                                        <div className="mt-2.5 sm:mt-3 p-2 sm:p-3 rounded-xl bg-amber-950/20 border border-amber-700/35 space-y-1 sm:space-y-1.5">
                                             <div className="flex items-center justify-between gap-2">
-                                                <span className="text-[11px] font-bold uppercase tracking-wider text-amber-400 flex items-center gap-1">
+                                                <span className="text-[10px] sm:text-[11px] font-bold text-amber-400 flex items-center gap-1">
                                                     <span>★</span>
                                                     <span>Đánh giá nổi bật</span>
                                                 </span>
                                                 <button
                                                     type="button"
                                                     onClick={() => setReviewModalDriver(driver)}
-                                                    className="text-[11px] font-semibold text-amber-300 hover:text-amber-200 underline cursor-pointer"
+                                                    className="text-[10px] sm:text-[11px] font-semibold text-amber-300 hover:text-amber-200 underline cursor-pointer"
                                                 >
                                                     Xem thêm
                                                 </button>
                                             </div>
 
-                                            <div className="space-y-1.5">
-                                                {featuredList.slice(0, 2).map((rev, rIdx) => {
-                                                    const timeStr = formatReviewedAt(rev.reviewedAt);
-                                                    return (
-                                                        <div
-                                                            key={rIdx}
-                                                            className="p-2 rounded-xl bg-slate-900/80 border border-slate-800/80 space-y-1 text-xs"
-                                                        >
-                                                            <div className="flex items-center justify-between gap-2">
-                                                                <StarRating rating={rev.rating} sizeClass="w-3 h-3" />
-                                                                {timeStr && (
-                                                                    <span className="text-[10px] text-slate-400 font-mono">
-                                                                        {timeStr}
-                                                                    </span>
-                                                                )}
-                                                            </div>
-                                                            {rev.comment && (
-                                                                <p className="text-[11px] text-slate-300 italic line-clamp-2">
-                                                                    &ldquo;{rev.comment}&rdquo;
-                                                                </p>
-                                                            )}
-                                                        </div>
-                                                    );
-                                                })}
-                                            </div>
+                                            <DriverReviewCard review={featuredReview} variant="compact" />
                                         </div>
                                     )}
                                 </div>
 
                                 {/* Nút hành động kép: Gọi trực tiếp + Chọn tài xế */}
-                                <div className="mt-6 pt-4 border-t border-slate-800/80 flex items-center gap-2">
+                                <div className="mt-3 sm:mt-4 pt-2.5 sm:pt-3 border-t border-slate-800/80 flex items-center gap-2">
                                     <a
                                         href={`tel:${driver.phone.replace(/[^0-9]/g, '')}`}
                                         title={`Gọi cho ${driver.name} (${driver.phone})`}
-                                        className="p-2.5 rounded-xl text-slate-300 bg-slate-800 hover:bg-emerald-600 hover:text-white border border-slate-700 hover:border-emerald-500 transition-all duration-200 flex items-center justify-center shrink-0 cursor-pointer"
+                                        className="min-h-[40px] sm:min-h-[44px] min-w-[40px] sm:min-w-[44px] p-2 sm:p-2.5 rounded-xl text-slate-300 bg-slate-800 hover:bg-emerald-600 hover:text-white border border-slate-700 hover:border-emerald-500 transition-all duration-200 flex items-center justify-center shrink-0 cursor-pointer active:scale-95"
                                     >
                                         <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z" />
@@ -573,7 +489,7 @@ export default function PricingAndDrivers({ onSelectDriver, onSelectFixedTrip })
                                     <button
                                         type="button"
                                         onClick={() => handleChooseDriver(driver.id)}
-                                        className={`flex-1 py-2.5 px-3 rounded-xl text-xs font-bold transition-all duration-200 flex items-center justify-center gap-1.5 cursor-pointer shadow-md ${
+                                        className={`flex-1 min-h-[40px] sm:min-h-[44px] py-2 sm:py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold transition-all duration-200 flex items-center justify-center gap-1.5 cursor-pointer shadow-md active:scale-[0.98] ${
                                             isMainDriver
                                                 ? 'bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-500 hover:to-rose-500 text-white shadow-red-900/40 border border-red-500/50'
                                                 : 'bg-slate-800 hover:bg-red-600 text-white border border-slate-700 hover:border-red-500'

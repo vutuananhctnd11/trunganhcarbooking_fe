@@ -3,13 +3,21 @@ import React from 'react';
 /**
  * Hiển thị hàng sao đánh giá (1-5 sao). Trả về null nếu rating bằng null/undefined.
  */
-export default function StarRating({ rating, sizeClass = 'w-4 h-4', showScore = true }) {
+export default function StarRating({
+    rating,
+    sizeClass = 'w-4 h-4',
+    showScore = true,
+    integerScore = false,
+}) {
     if (rating === null || rating === undefined || isNaN(Number(rating))) {
         return null;
     }
 
     const numeric = Math.max(0, Math.min(5, Number(rating)));
     const fullStars = Math.round(numeric);
+    const scoreText = integerScore
+        ? String(fullStars)
+        : (Number.isInteger(numeric) ? `${numeric}.0` : numeric.toFixed(1));
 
     return (
         <div className="inline-flex items-center gap-1.5">
@@ -28,7 +36,7 @@ export default function StarRating({ rating, sizeClass = 'w-4 h-4', showScore = 
             </div>
             {showScore && (
                 <span className="text-xs font-bold text-amber-400 font-mono">
-                    {Number.isInteger(numeric) ? `${numeric}.0` : numeric.toFixed(1)}
+                    {scoreText}
                 </span>
             )}
         </div>

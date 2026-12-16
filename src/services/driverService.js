@@ -245,25 +245,37 @@ export const driverService = {
                                 : 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=300&q=80';
                         }
 
+                        const totalTrips = typeof d.totalTrips === 'number'
+                            ? d.totalTrips
+                            : (typeof d.tripsCount === 'number' ? d.tripsCount : 0);
+                        const totalReviews = typeof d.totalReviews === 'number' ? d.totalReviews : 0;
+
                         return {
                             id: String(d.id),
                             name: d.fullName || d.name || 'Tài xế',
                             fullName: d.fullName || d.name,
                             phone: d.phone || '0362.882.882',
                             avatar,
+                            avatarUrl: d.avatarUrl || avatar,
+                            bio: d.bio || '',
                             carModel: d.vehicleModel || d.carModel || 'VinFast Limo Green (VF e34)',
                             vehicleModel: d.vehicleModel || d.carModel,
                             plateNumber: d.licensePlate || d.plateNumber || '30K - 868.86',
                             licensePlate: d.licensePlate || d.plateNumber,
                             rating: typeof d.rating === 'number' ? d.rating : 5.0,
-                            tripsCount: d.totalTrips || d.tripsCount || 1420,
-                            totalTrips: d.totalTrips || d.tripsCount || 1420,
-                            experienceYears: d.experienceYears || 5,
+                            totalReviews,
+                            tripsCount: totalTrips,
+                            totalTrips,
+                            experienceYears: d.experienceYears ?? 5,
                             seatCount: d.seatCount || 5,
+                            isOwner: Boolean(d.isOwner),
                             isActive: d.isActive !== undefined ? d.isActive : true,
+                            featuredReview: d.featuredReview || null,
                             telegramChatId: d.telegramChatId || null,
-                            tag: isMainDriver ? 'Được đánh giá cao nhất' : 'Tài xế chuyên nghiệp, đúng giờ',
-                            experience: `${d.experienceYears || 5} năm kinh nghiệm • Lái xe cẩn thận, chu đáo`,
+                            tag: d.isOwner
+                                ? 'Chủ xe • Phục vụ tận tâm'
+                                : (isMainDriver ? 'Được đánh giá cao nhất' : 'Tài xế chuyên nghiệp, đúng giờ'),
+                            experience: d.bio || `${d.experienceYears ?? 5} năm kinh nghiệm • Lái xe cẩn thận, chu đáo`,
                         };
                     });
                 }
@@ -413,100 +425,20 @@ export const driverService = {
                     localStorage.setItem(STORAGE_KEYS.AUTH_TOKEN, token);
                 }
                 localStorage.setItem(STORAGE_KEYS.CURRENT_DRIVER, JSON.stringify(mappedDriver));
-                this.ensureTripsInitialized(mappedDriver.id);
+                localStorage.removeItem(STORAGE_KEYS.TRIPS_LIST);
                 return { success: true, driver: mappedDriver };
             }
             else {
-                // Nếu tài khoản là tài xế mẫu Trung Anh (0362882882) nhưng backend bị lỗi mật khẩu, tự động chuyển tiếp qua login demo
-                if (cleanPhone === '0362882882') {
-                    console.info('Auto fallback to demo login for driver Trung Anh...');
-                    const demoDriver = await this.loginAsDemo();
-                    if (demoDriver && demoDriver.token) {
-                        return { success: true, driver: demoDriver };
-                    }
-                }
                 const errorMsg = responseData?.message || responseData?.error || `Đăng nhập thất bại (HTTP ${response.status})`;
                 return { success: false, message: errorMsg };
             }
         }
         catch (err) {
-            console.warn('Backend login error, checking local fallback:', err);
-            // Nếu là tài xế Trung Anh, thử demo login API trước
-            if (cleanPhone === '0362882882') {
-                try {
-                    const demoDriver = await this.loginAsDemo();
-                    if (demoDriver && demoDriver.token) {
-                        return { success: true, driver: demoDriver };
-                    }
-                } catch {}
-            }
-            const drivers = this.getAllDrivers();
-            const found = drivers.find((d) => d.phone.replace(/[^0-9]/g, '') === cleanPhone);
-            if (found) {
-                localStorage.setItem(STORAGE_KEYS.CURRENT_DRIVER, JSON.stringify(found));
-                this.ensureTripsInitialized(found.id);
-                return { success: true, driver: found };
-            }
             return {
                 success: false,
-                message: 'Không thể kết nối đến máy chủ backend (http://localhost:8080). Vui lòng thử lại sau.',
+                message: err?.message || 'Không thể kết nối đến máy chủ. Vui lòng thử lại sau.',
             };
         }
-    },
-
-    /**
-     * Đăng nhập nhanh tài xế Trung Anh mẫu (API 4.3: POST /api/v1/auth/driver/demo)
-     * Trả về JWT token đầy đủ để các API cá nhân không bị 403 Forbidden
-     */
-    async loginAsDemo() {
-        try {
-            const url = `${ENV.API_BASE_URL}/auth/driver/demo`;
-            const res = await fetch(url, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-            });
-            if (res.ok) {
-                const json = await res.json();
-                const payload = json?.data || json;
-                const token = payload?.accessToken || payload?.token || json?.accessToken || json?.token;
-                const d = payload?.driver || payload?.user || payload;
-                if (token) {
-                    this.saveAuthToken(token);
-                }
-                const mappedDriver = {
-                    id: String(d.id || '1'),
-                    name: d.fullName || d.name || 'Trung Anh (Chủ xe)',
-                    fullName: d.fullName || 'Vũ Văn Trung',
-                    phone: d.phone || '0362882882',
-                    avatar: d.avatarUrl || d.avatar || 'https://res.cloudinary.com/dzueehiwb/image/upload/v1793693693/profile_driver_fcgfb8.png',
-                    carModel: d.vehicleModel || 'VinFast Limo Green (VF e34)',
-                    vehicleModel: d.vehicleModel,
-                    plateNumber: d.licensePlate || '35H - 182.29',
-                    licensePlate: d.licensePlate,
-                    rating: d.rating || 5.0,
-                    totalTrips: d.totalTrips || 1420,
-                    token,
-                    accessToken: token,
-                    tokenType: payload?.token_type || payload?.tokenType || 'Bearer',
-                };
-                localStorage.setItem(STORAGE_KEYS.CURRENT_DRIVER, JSON.stringify(mappedDriver));
-                this.ensureTripsInitialized(mappedDriver.id);
-                return mappedDriver;
-            }
-        } catch (err) {
-            console.warn('Backend demo login error, using local fallback:', err);
-        }
-        return this.loginAsDefault();
-    },
-
-    /**
-     * Đăng nhập nhanh tài xế Trung Anh mẫu (cục bộ fallback)
-     */
-    loginAsDefault() {
-        const defaultDriver = DEFAULT_DRIVERS[0];
-        localStorage.setItem(STORAGE_KEYS.CURRENT_DRIVER, JSON.stringify(defaultDriver));
-        this.ensureTripsInitialized(defaultDriver.id);
-        return defaultDriver;
     },
 
     /**
@@ -522,30 +454,116 @@ export const driverService = {
         // Xử lý common: nếu 401 -> chuyển về màn login tài xế kèm thông báo; nếu 403 -> chuyển về trang 403
         await apiClient.assertAuthorized(res, { authScope: 'driver', url });
 
-        if (res.ok) {
-            const json = await res.json();
-            return json?.data || json;
+        const json = await res.json().catch(() => null);
+        if (!res.ok) {
+            throw new ApiException(
+                json?.message || `Lỗi máy chủ (HTTP ${res.status})`,
+                res.status,
+                json
+            );
         }
-        return null;
+
+        if (json && Object.prototype.hasOwnProperty.call(json, 'data')) {
+            return json.data ?? null;
+        }
+        return json;
     },
 
     /**
-     * API 6.1: Xem số chuyến mỗi ngày trong 30 ngày tới
-     * GET /api/v1/driver/my-schedule/next-30-days
+     * Lấy lịch 15 ngày tới (hôm nay + 14 ngày tiếp theo)
+     * GET /api/v1/driver/my-schedule/next-15-days
      */
-    async getMyScheduleNext30Days() {
+    async getMyScheduleNext15Days() {
         try {
-            const list = await this.fetchDriverScheduleEndpoint('/driver/my-schedule/next-30-days');
-            if (Array.isArray(list) && list.length > 0) {
+            const list = await this.fetchDriverScheduleEndpoint('/driver/my-schedule/next-15-days');
+            if (Array.isArray(list)) {
                 return list;
             }
         } catch (err) {
             if (err instanceof ApiException && (err.status === 401 || err.status === 403)) {
                 throw err;
             }
-            console.warn('API 6.1 (next-30-days) error, using local calculation:', err);
+            console.warn('API next-15-days error:', err);
         }
         return null;
+    },
+
+    /**
+     * Lấy chuyến sắp khởi hành gần nhất
+     * GET /api/v1/driver/my-schedule/next-trip
+     */
+    async getMyNextTrip() {
+        try {
+            const data = await this.fetchDriverScheduleEndpoint('/driver/my-schedule/next-trip');
+            if (data && (data.id || data.code)) {
+                return data;
+            }
+            return null;
+        } catch (err) {
+            if (err instanceof ApiException && (err.status === 401 || err.status === 403)) {
+                throw err;
+            }
+            console.warn('API next-trip error:', err);
+            return null;
+        }
+    },
+
+    /**
+     * Lấy lịch sử chuyến đi của tài xế (phân trang)
+     * GET /api/v1/driver/my-schedule/trips/history?page=0&size=20
+     */
+    async getMyTripsHistory(page = 0, size = 20) {
+        const safePage = Math.max(0, parseInt(page, 10) || 0);
+        const safeSize = Math.min(50, Math.max(1, parseInt(size, 10) || 20));
+        const data = await this.fetchDriverScheduleEndpoint(
+            `/driver/my-schedule/trips/history?page=${safePage}&size=${safeSize}`
+        );
+        return {
+            trips: Array.isArray(data?.trips) ? data.trips : [],
+            page: typeof data?.page === 'number' ? data.page : safePage,
+            size: typeof data?.size === 'number' ? data.size : safeSize,
+            totalTrips: typeof data?.totalTrips === 'number' ? data.totalTrips : 0,
+            hasNext: Boolean(data?.hasNext),
+        };
+    },
+
+    /**
+     * Lấy chi tiết 1 chuyến đi theo mã code
+     * GET /api/v1/driver/my-schedule/trips/{code}
+     */
+    async getMyTripDetail(code) {
+        if (!code) {
+            throw new ApiException('Mã chuyến không hợp lệ.', 400);
+        }
+        return await this.fetchDriverScheduleEndpoint(
+            `/driver/my-schedule/trips/${encodeURIComponent(code)}`
+        );
+    },
+
+    /**
+     * Cập nhật thông tin chuyến đi của tài xế
+     * PUT /api/v1/driver/my-schedule/trips/{code}
+     */
+    async updateMyTrip(code, payload) {
+        if (!code) {
+            throw new ApiException('Mã chuyến không hợp lệ.', 400);
+        }
+        const url = `${ENV.API_BASE_URL}/driver/my-schedule/trips/${encodeURIComponent(code)}`;
+        const res = await fetch(url, {
+            method: 'PUT',
+            headers: this.getAuthHeaders(),
+            body: JSON.stringify(payload),
+        });
+        await apiClient.assertAuthorized(res, { authScope: 'driver', url });
+        const json = await res.json().catch(() => null);
+        if (!res.ok) {
+            throw new ApiException(
+                json?.message || `Không thể cập nhật chuyến đi (HTTP ${res.status})`,
+                res.status,
+                json
+            );
+        }
+        return json?.data ?? json;
     },
 
     /**
@@ -633,8 +651,7 @@ export const driverService = {
                     this.saveAuthToken(regToken);
                 }
                 localStorage.setItem(STORAGE_KEYS.CURRENT_DRIVER, JSON.stringify(mappedDriver));
-                const trips = generateInitialTrips(mappedDriver.id);
-                this.saveAllTrips(trips);
+                localStorage.removeItem(STORAGE_KEYS.TRIPS_LIST);
                 return { success: true, driver: mappedDriver };
             }
             else {
@@ -665,8 +682,7 @@ export const driverService = {
             drivers.push(newDriver);
             localStorage.setItem(STORAGE_KEYS.DRIVERS_LIST, JSON.stringify(drivers));
             localStorage.setItem(STORAGE_KEYS.CURRENT_DRIVER, JSON.stringify(newDriver));
-            const trips = generateInitialTrips(newDriver.id);
-            this.saveAllTrips(trips);
+            localStorage.removeItem(STORAGE_KEYS.TRIPS_LIST);
             return { success: true, driver: newDriver };
         }
     },
@@ -698,35 +714,18 @@ export const driverService = {
         }
     },
     /**
-     * Đảm bảo dữ liệu chuyến đi được khởi tạo
+     * Đảm bảo không tự sinh dữ liệu chuyến giả
      */
-    ensureTripsInitialized(driverId) {
-        const trips = this.getAllTrips();
-        const driverTrips = trips.filter((t) => t.driverId === driverId);
-        if (driverTrips.length === 0) {
-            const newTrips = generateInitialTrips(driverId);
-            const combined = [...trips, ...newTrips];
-            this.saveAllTrips(combined);
+    ensureTripsInitialized() {
+        if (typeof window !== 'undefined') {
+            localStorage.removeItem(STORAGE_KEYS.TRIPS_LIST);
         }
     },
     /**
-     * Lấy toàn bộ chuyến đi trong hệ thống
+     * Lấy danh sách chuyến đi (trả rỗng thay vì sinh dữ liệu mock)
      */
     getAllTrips() {
-        if (typeof window === 'undefined')
-            return [];
-        const raw = localStorage.getItem(STORAGE_KEYS.TRIPS_LIST);
-        if (!raw) {
-            const initial = generateInitialTrips(DEFAULT_DRIVERS[0].id);
-            this.saveAllTrips(initial);
-            return initial;
-        }
-        try {
-            return JSON.parse(raw);
-        }
-        catch {
-            return [];
-        }
+        return [];
     },
     /**
      * Lưu toàn bộ chuyến đi

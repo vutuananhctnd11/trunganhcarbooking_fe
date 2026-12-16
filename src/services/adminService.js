@@ -262,30 +262,6 @@ class AdminService {
         }
     }
 
-    /**
-     * Đăng nhập nhanh Admin mẫu (POST /api/v1/auth/admin/demo)
-     */
-    async loginDemoAdmin() {
-        try {
-            const res = await fetch(`${ENV.API_BASE_URL}/auth/admin/demo`, {
-                method: 'POST',
-                headers: { 'Accept': 'application/json' },
-            });
-            const json = await res.json().catch(() => ({}));
-            if (res.ok && (json.status === 200 || json.success || json.code === 200 || json.token || json.accessToken || json?.data?.token || json?.data?.accessToken)) {
-                const data = json.data || json;
-                const token = data?.accessToken || data?.token || json?.accessToken || json?.token;
-                if (token) {
-                    this.saveAdminToken(token);
-                }
-                return { success: true, data };
-            }
-            return { success: false, message: json.message || `Đăng nhập Admin mẫu thất bại (HTTP ${res.status})` };
-        } catch (e) {
-            return { success: false, message: e.message || 'Lỗi kết nối máy chủ' };
-        }
-    }
-
     // ==========================================
     // 8. UPLOAD APIS (CLOUDINARY)
     // ==========================================

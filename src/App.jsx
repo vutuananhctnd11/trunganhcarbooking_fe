@@ -8,6 +8,7 @@ import AdminDashboardPage from './pages/AdminDashboardPage';
 import DriverLoginPage from './pages/DriverLoginPage';
 import AdminLoginPage from './pages/AdminLoginPage';
 import ForbiddenPage from './pages/ForbiddenPage';
+import FloatingMessengerButton from './components/FloatingMessengerButton';
 
 /**
  * Component lắng nghe sự kiện lỗi xác thực chung (401 Unauthorized & 403 Forbidden)
@@ -62,9 +63,44 @@ function AuthNavigationHandler() {
     return null;
 }
 
+/**
+ * Gắn động meta robots noindex, nofollow cho các trang nội bộ (/driver, /admin, /trip)
+ * và tự động xóa khi quay về trang chủ (/).
+ */
+function SeoRobotsHandler() {
+    const location = useLocation();
+
+    useEffect(() => {
+        if (typeof document === 'undefined') return;
+        const path = location.pathname || '/';
+        const isNoIndexPage =
+            path.startsWith('/driver') ||
+            path.startsWith('/admin') ||
+            path.startsWith('/trip');
+
+        const existingMeta = document.head.querySelector('meta[name="robots"]');
+
+        if (isNoIndexPage) {
+            if (existingMeta) {
+                existingMeta.setAttribute('content', 'noindex, nofollow');
+            } else {
+                const meta = document.createElement('meta');
+                meta.setAttribute('name', 'robots');
+                meta.setAttribute('content', 'noindex, nofollow');
+                document.head.appendChild(meta);
+            }
+        } else if (existingMeta) {
+            existingMeta.remove();
+        }
+    }, [location.pathname]);
+
+    return null;
+}
+
 function App() {
     return (
         <BrowserRouter>
+            <SeoRobotsHandler />
             <AuthNavigationHandler />
             <Routes>
                 <Route path="/" element={<HomePage />} />
@@ -79,6 +115,7 @@ function App() {
                 <Route path="/forbidden" element={<ForbiddenPage />} />
                 <Route path="/403" element={<ForbiddenPage />} />
             </Routes>
+            <FloatingMessengerButton />
         </BrowserRouter>
     );
 }

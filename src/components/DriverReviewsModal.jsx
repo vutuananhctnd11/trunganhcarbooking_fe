@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import { reviewService, formatReviewedAt } from '../services/review.service';
+import { reviewService } from '../services/review.service';
 import StarRating from './StarRating';
+import DriverReviewCard from './DriverReviewCard';
 
 /**
  * Modal xem chi tiết đánh giá của một tài xế:
@@ -16,10 +17,11 @@ export default function DriverReviewsModal({
     includeAuth = false,
     authScope = 'admin',
 }) {
+    const [driverProfile, setDriverProfile] = useState(driver || null);
     const [averageRating, setAverageRating] = useState(null);
     const [totalReviews, setTotalReviews] = useState(0);
     const [reviews, setReviews] = useState([]);
-    const [featuredReviews, setFeaturedReviews] = useState([]);
+    const [featuredReview, setFeaturedReview] = useState(null);
     const [page, setPage] = useState(0);
     const [size] = useState(10);
     const [isLoading, setIsLoading] = useState(false);
@@ -27,37 +29,33 @@ export default function DriverReviewsModal({
     const [errorMessage, setErrorMessage] = useState('');
 
     const driverId = driver?.id;
-    const driverName = driver?.fullName || driver?.name || `Tài xế #${driverId || ''}`;
+    const activeDriver = driverProfile || driver;
+    const driverName = activeDriver?.fullName || activeDriver?.name || `Tài xế #${driverId || ''}`;
+    const driverAvatar = activeDriver?.avatarUrl || activeDriver?.avatar || '';
 
     const fetchInitialReviews = useCallback(async () => {
         if (!driverId) return;
         setIsLoading(true);
         setErrorMessage('');
         setPage(0);
+        setDriverProfile(driver || null);
 
         try {
-            const [reviewData, featuredList] = await Promise.all([
-                reviewService.getDriverReviews(driverId, {
-                    page: 0,
-                    size,
-                    includeAuth,
-                    authScope,
-                }),
-                reviewService
-                    .getFeaturedReviews({
-                        driverId,
-                        limit: 3,
-                        includeAuth,
-                        authScope,
-                    })
-                    .catch(() => []),
-            ]);
+            const reviewData = await reviewService.getDriverReviews(driverId, {
+                page: 0,
+                size,
+                includeAuth,
+                authScope,
+            });
 
+            if (reviewData.driver) {
+                setDriverProfile((prev) => ({ ...(prev || {}), ...reviewData.driver }));
+            }
             setAverageRating(reviewData.averageRating);
             setTotalReviews(reviewData.totalReviews);
             setPage(reviewData.page);
             setReviews(reviewData.reviews);
-            setFeaturedReviews(Array.isArray(featuredList) ? featuredList : []);
+            setFeaturedReview(reviewData.featuredReview ?? null);
         } catch (err) {
             if (err?.status === 401 || err?.status === 403) {
                 onClose?.();
@@ -70,11 +68,12 @@ export default function DriverReviewsModal({
                 setErrorMessage(err?.message || 'Không thể tải danh sách đánh giá tài xế.');
             }
             setReviews([]);
+            setFeaturedReview(null);
             setTotalReviews(0);
         } finally {
             setIsLoading(false);
         }
-    }, [driverId, size, includeAuth, authScope, onClose]);
+    }, [driverId, driver, size, includeAuth, authScope, onClose]);
 
     useEffect(() => {
         if (isOpen && driverId) {
@@ -132,6 +131,10 @@ export default function DriverReviewsModal({
             <div className="bg-slate-900 border border-slate-700/90 rounded-t-3xl sm:rounded-3xl max-w-xl w-full shadow-2xl relative max-h-[92dvh] sm:max-h-[88vh] flex flex-col overflow-hidden z-10">
                 <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-amber-500 via-red-500 to-rose-600 rounded-t-3xl pointer-events-none z-30" />
 
+                <div className="sm:hidden flex justify-center pt-2.5 pb-0.5 shrink-0">
+                    <div className="w-10 h-1 rounded-full bg-slate-700" />
+                </div>
+
                 <button
                     type="button"
                     onClick={onClose}
@@ -146,14 +149,14 @@ export default function DriverReviewsModal({
                 {/* Header thông tin tài xế & điểm trung bình */}
                 <div className="shrink-0 p-4 sm:p-5 border-b border-slate-800 bg-slate-900/95 pr-14">
                     <div className="flex items-center gap-3.5">
-                        {driver?.avatarUrl || driver?.avatar ? (
+                        {driverAvatar ? (
                             <img
-                                src={driver.avatarUrl || driver.avatar}
+                                src={driverAvatar}
                                 alt={driverName}
-                                className="w-14 h-14 rounded-2xl object-cover border-2 border-amber-500/80 shadow-lg shrink-0"
+                                className="w-13 h-13 sm:w-14 sm:h-14 rounded-2xl object-cover border-2 border-amber-500/80 shadow-lg shrink-0"
                             />
                         ) : (
-                            <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-red-600 to-rose-700 flex items-center justify-center text-white font-black text-lg shrink-0">
+                            <div className="w-13 h-13 sm:w-14 sm:h-14 rounded-2xl bg-gradient-to-br from-red-600 to-rose-700 flex items-center justify-center text-white font-black text-lg shrink-0">
                                 {driverName.slice(0, 2).toUpperCase()}
                             </div>
                         )}
@@ -161,7 +164,7 @@ export default function DriverReviewsModal({
                         <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-2">
                                 <h3 className="text-base sm:text-lg font-extrabold text-white truncate">
-                                    Đánh giá tài xế {driverName}
+                                    {driverName}
                                 </h3>
                                 {includeAuth && (
                                     <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-red-950 text-red-300 border border-red-800">
@@ -170,12 +173,29 @@ export default function DriverReviewsModal({
                                 )}
                             </div>
 
-                            <div className="flex flex-wrap items-center gap-2.5 mt-1.5 text-xs">
-                                {totalReviews > 0 && averageRating !== null ? (
+                            {(activeDriver?.vehicleModel || activeDriver?.experienceYears) && (
+                                <p className="text-[11px] text-slate-400 truncate mt-0.5">
+                                    {[
+                                        activeDriver?.vehicleModel,
+                                        activeDriver?.experienceYears ? `${activeDriver.experienceYears} năm KN` : '',
+                                    ].filter(Boolean).join(' • ')}
+                                </p>
+                            )}
+
+                            {activeDriver?.bio && (
+                                <p className="text-[11px] text-slate-300/90 line-clamp-1 mt-0.5">
+                                    {activeDriver.bio}
+                                </p>
+                            )}
+
+                            <div className="flex flex-wrap items-center gap-2 mt-1.5 text-xs">
+                                {averageRating !== null ? (
                                     <>
-                                        <StarRating rating={averageRating} sizeClass="w-4 h-4" />
+                                        <StarRating rating={averageRating} sizeClass="w-3.5 h-3.5" />
                                         <span className="text-slate-400">
-                                            ({totalReviews} đánh giá hoàn thành)
+                                            {totalReviews > 0
+                                                ? `(${totalReviews} đánh giá)`
+                                                : '(Chưa có đánh giá)'}
                                         </span>
                                     </>
                                 ) : !isLoading ? (
@@ -206,43 +226,17 @@ export default function DriverReviewsModal({
                         </div>
                     ) : (
                         <>
-                            {/* Đánh giá nổi bật của tài xế */}
-                            {featuredReviews.length > 0 && (
-                                <div className="space-y-2">
-                                    <div className="flex items-center justify-between">
-                                        <span className="text-xs font-bold text-amber-400 flex items-center gap-1.5">
-                                            <span>★</span>
-                                            <span>Đánh giá nổi bật (4–5 sao)</span>
-                                        </span>
-                                        <span className="text-[11px] text-slate-400">
-                                            {featuredReviews.length} nổi bật
-                                        </span>
-                                    </div>
-                                    <div className="space-y-2">
-                                        {featuredReviews.map((f, idx) => {
-                                            const timeText = formatReviewedAt(f.reviewedAt);
-                                            return (
-                                                <div
-                                                    key={`featured_${idx}`}
-                                                    className="p-3 rounded-xl bg-gradient-to-r from-amber-950/35 to-slate-950/80 border border-amber-700/40 space-y-1.5"
-                                                >
-                                                    <div className="flex items-center justify-between gap-2">
-                                                        <StarRating rating={f.rating} sizeClass="w-3.5 h-3.5" />
-                                                        {timeText && (
-                                                            <span className="text-[11px] text-slate-400 font-mono">
-                                                                {timeText}
-                                                            </span>
-                                                        )}
-                                                    </div>
-                                                    {f.comment && (
-                                                        <p className="text-xs text-slate-200 leading-relaxed italic">
-                                                            &ldquo;{f.comment}&rdquo;
-                                                        </p>
-                                                    )}
-                                                </div>
-                                            );
-                                        })}
-                                    </div>
+                            {/* Đánh giá nổi bật của tài xế (data.featuredReview) */}
+                            {featuredReview && (
+                                <div className="space-y-1.5">
+                                    <span className="text-xs font-bold text-amber-400 flex items-center gap-1.5">
+                                        <span>★</span>
+                                        <span>Đánh giá nổi bật</span>
+                                    </span>
+                                    <DriverReviewCard
+                                        review={featuredReview}
+                                        variant="featured"
+                                    />
                                 </div>
                             )}
 
@@ -265,35 +259,13 @@ export default function DriverReviewsModal({
                                     </div>
                                 ) : (
                                     <div className="space-y-2.5">
-                                        {reviews.map((rev, idx) => {
-                                            const timeText = formatReviewedAt(rev.reviewedAt);
-                                            return (
-                                                <div
-                                                    key={`rev_${idx}`}
-                                                    className="p-3.5 rounded-xl bg-slate-950/80 border border-slate-800 space-y-1.5"
-                                                >
-                                                    <div className="flex items-center justify-between gap-2">
-                                                        {rev.rating !== null && rev.rating !== undefined ? (
-                                                            <StarRating rating={rev.rating} sizeClass="w-3.5 h-3.5" />
-                                                        ) : (
-                                                            <span className="text-[11px] font-semibold text-slate-400">
-                                                                Góp ý khách hàng
-                                                            </span>
-                                                        )}
-                                                        {timeText && (
-                                                            <span className="text-[11px] text-slate-400 font-mono">
-                                                                {timeText}
-                                                            </span>
-                                                        )}
-                                                    </div>
-                                                    {rev.comment && (
-                                                        <p className="text-xs sm:text-sm text-slate-200 leading-relaxed">
-                                                            {rev.comment}
-                                                        </p>
-                                                    )}
-                                                </div>
-                                            );
-                                        })}
+                                        {reviews.map((rev, idx) => (
+                                            <DriverReviewCard
+                                                key={`rev_${idx}`}
+                                                review={rev}
+                                                variant="compact"
+                                            />
+                                        ))}
 
                                         {hasMore && (
                                             <div className="pt-2 text-center">
@@ -301,9 +273,9 @@ export default function DriverReviewsModal({
                                                     type="button"
                                                     onClick={handleLoadMore}
                                                     disabled={isLoadingMore}
-                                                    className="px-5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold border border-slate-700 transition-all cursor-pointer disabled:opacity-50"
+                                                    className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold border border-slate-700 transition-all cursor-pointer disabled:opacity-50"
                                                 >
-                                                    {isLoadingMore ? 'Đang tải thêm...' : 'Xem thêm'}
+                                                    {isLoadingMore ? 'Đang tải thêm...' : 'Tải thêm'}
                                                 </button>
                                             </div>
                                         )}

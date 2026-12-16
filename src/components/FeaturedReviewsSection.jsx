@@ -1,15 +1,21 @@
-import React, { useState, useEffect } from 'react';
-import { reviewService, formatReviewedAt } from '../services/review.service';
-import StarRating from './StarRating';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { reviewService } from '../services/review.service';
+import DriverReviewCard from './DriverReviewCard';
 
 /**
  * Khối Đánh giá nổi bật trên Trang chủ (GET /api/v1/reviews/featured?limit=5)
- * Theo tài liệu API: Khi data là [], FE ẩn khối đánh giá nổi bật.
+ * - Hiển thị tối đa 5 đánh giá.
+ * - Căn giữa khi có ít đánh giá; trượt tự động mượt mà khi có nhiều đánh giá.
+ * - Theo tài liệu API: Khi data là [], FE ẩn khối đánh giá nổi bật.
  */
 export default function FeaturedReviewsSection({ onSelectDriverReviews }) {
     const [reviews, setReviews] = useState([]);
     const [isLoading, setIsLoading] = useState(true);
     const [hasLoaded, setHasLoaded] = useState(false);
+    const [activeIndex, setActiveIndex] = useState(0);
+    const [isPaused, setIsPaused] = useState(false);
+    const [isScrollable, setIsScrollable] = useState(false);
+    const trackRef = useRef(null);
 
     useEffect(() => {
         let isMounted = true;
@@ -18,7 +24,7 @@ export default function FeaturedReviewsSection({ onSelectDriverReviews }) {
             try {
                 const list = await reviewService.getFeaturedReviews({ limit: 5 });
                 if (isMounted) {
-                    setReviews(Array.isArray(list) ? list : []);
+                    setReviews(Array.isArray(list) ? list.slice(0, 5) : []);
                 }
             } catch (err) {
                 console.warn('Không tải được đánh giá nổi bật:', err);
@@ -38,6 +44,69 @@ export default function FeaturedReviewsSection({ onSelectDriverReviews }) {
         };
     }, []);
 
+    // Kiểm tra xem container có cần trượt ngang không (tùy theo số lượng thẻ & kích thước màn hình)
+    const updateScrollability = useCallback(() => {
+        const el = trackRef.current;
+        if (!el) return;
+        setIsScrollable(el.scrollWidth > el.clientWidth + 8);
+    }, []);
+
+    useEffect(() => {
+        updateScrollability();
+        window.addEventListener('resize', updateScrollability);
+        return () => window.removeEventListener('resize', updateScrollability);
+    }, [reviews, updateScrollability]);
+
+    const scrollToCard = useCallback((index) => {
+        const el = trackRef.current;
+        if (!el) return;
+        const cards = el.children;
+        if (!cards || cards.length === 0) return;
+
+        const safeIdx = ((index % cards.length) + cards.length) % cards.length;
+        const target = cards[safeIdx];
+        if (target) {
+            el.scrollTo({
+                left: target.offsetLeft - el.offsetLeft,
+                behavior: 'smooth',
+            });
+            setActiveIndex(safeIdx);
+        }
+    }, []);
+
+    // Trượt tự động mỗi 4 giây nếu danh sách có thể cuộn và không bị tạm dừng
+    useEffect(() => {
+        if (!isScrollable || reviews.length <= 1 || isPaused) return;
+        const timer = setInterval(() => {
+            const el = trackRef.current;
+            if (!el) return;
+            const atEnd = el.scrollLeft + el.clientWidth >= el.scrollWidth - 12;
+            if (atEnd) {
+                scrollToCard(0);
+            } else {
+                scrollToCard(activeIndex + 1);
+            }
+        }, 4000);
+        return () => clearInterval(timer);
+    }, [isScrollable, reviews.length, isPaused, activeIndex, scrollToCard]);
+
+    const handleScroll = () => {
+        const el = trackRef.current;
+        if (!el || !el.children.length) return;
+        const scrollLeft = el.scrollLeft;
+        let closestIdx = 0;
+        let minDist = Infinity;
+        for (let i = 0; i < el.children.length; i++) {
+            const child = el.children[i];
+            const dist = Math.abs(child.offsetLeft - el.offsetLeft - scrollLeft);
+            if (dist < minDist) {
+                minDist = dist;
+                closestIdx = i;
+            }
+        }
+        setActiveIndex(closestIdx);
+    };
+
     // Khi đã tải xong mà API trả về mảng rỗng [], ẩn khối theo đúng tài liệu API
     if (hasLoaded && reviews.length === 0) {
         return null;
@@ -48,9 +117,11 @@ export default function FeaturedReviewsSection({ onSelectDriverReviews }) {
         return null;
     }
 
+    const isFewOnDesktop = reviews.length <= 2;
+
     return (
         <section id="featured-reviews-section" aria-label="Đánh giá nổi bật từ khách hàng">
-            <div className="text-center max-w-2xl mx-auto mb-8">
+            <div className="text-center max-w-2xl mx-auto mb-6 sm:mb-8 px-1">
                 <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-amber-400 bg-amber-950/50 px-3.5 py-1 rounded-full border border-amber-700/50">
                     <span>★</span>
                     <span>Đánh Giá Nổi Bật</span>
@@ -61,74 +132,94 @@ export default function FeaturedReviewsSection({ onSelectDriverReviews }) {
                         Trung Anh Car
                     </span>
                 </h2>
-                <p className="text-xs sm:text-sm text-slate-400 mt-1.5">
-                    Những đánh giá 4–5 sao thực tế từ khách hàng sau khi hoàn thành chuyến đi và phản hồi qua Messenger.
+                <p className="text-xs sm:text-sm text-slate-400 mt-1.5 leading-relaxed">
+                    Những đánh giá thực tế từ khách hàng sẽ giúp chúng tôi cố gắng cải thiện và duy trì chất lượng phục vụ
                 </p>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
-                {reviews.map((item, idx) => {
-                    const formattedTime = formatReviewedAt(item.reviewedAt);
-                    return (
+            <div
+                className="relative"
+                onMouseEnter={() => setIsPaused(true)}
+                onMouseLeave={() => setIsPaused(false)}
+                onTouchStart={() => setIsPaused(true)}
+                onTouchEnd={() => setIsPaused(false)}
+            >
+                {/* Nút điều hướng trái/phải trên desktop khi có nhiều thẻ */}
+                {isScrollable && reviews.length > 1 && (
+                    <>
+                        <button
+                            type="button"
+                            onClick={() => scrollToCard(activeIndex - 1)}
+                            aria-label="Đánh giá trước"
+                            className="hidden sm:flex absolute -left-3 top-1/2 -translate-y-1/2 z-20 w-9 h-9 rounded-full bg-slate-900/95 hover:bg-slate-800 border border-slate-700 text-slate-200 items-center justify-center shadow-lg cursor-pointer transition-all active:scale-95"
+                        >
+                            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M15 19l-7-7 7-7" />
+                            </svg>
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => scrollToCard(activeIndex + 1)}
+                            aria-label="Đánh giá tiếp theo"
+                            className="hidden sm:flex absolute -right-3 top-1/2 -translate-y-1/2 z-20 w-9 h-9 rounded-full bg-slate-900/95 hover:bg-slate-800 border border-slate-700 text-slate-200 items-center justify-center shadow-lg cursor-pointer transition-all active:scale-95"
+                        >
+                            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M9 5l7 7-7 7" />
+                            </svg>
+                        </button>
+                    </>
+                )}
+
+                <div
+                    ref={trackRef}
+                    onScroll={handleScroll}
+                    className={`flex overflow-x-auto snap-x snap-mandatory gap-4 pb-2 scroll-smooth [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden ${
+                        reviews.length === 1
+                            ? 'justify-center'
+                            : isFewOnDesktop
+                                ? 'sm:justify-center'
+                                : reviews.length === 3
+                                    ? 'lg:justify-center'
+                                    : ''
+                    }`}
+                >
+                    {reviews.map((item, idx) => (
                         <div
                             key={`${item.driverId || 'drv'}_${item.reviewedAt || idx}_${idx}`}
-                            className="rounded-2xl bg-slate-900/90 border border-slate-800 hover:border-amber-500/40 p-5 shadow-xl flex flex-col justify-between gap-4 transition-all duration-200"
+                            className={`shrink-0 snap-center ${
+                                reviews.length === 1
+                                    ? 'w-full max-w-md'
+                                    : 'w-[86%] sm:w-[calc((100%-16px)/2)] lg:w-[calc((100%-32px)/3)]'
+                            }`}
                         >
-                            <div className="space-y-3">
-                                <div className="flex items-center justify-between gap-2">
-                                    <StarRating rating={item.rating} sizeClass="w-4 h-4" />
-                                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-950/70 text-emerald-400 border border-emerald-800/60">
-                                        Chuyến hoàn thành
-                                    </span>
-                                </div>
-
-                                {item.comment && (
-                                    <p className="text-xs sm:text-sm text-slate-200 leading-relaxed italic bg-slate-950/60 p-3 rounded-xl border border-slate-800/80">
-                                        &ldquo;{item.comment}&rdquo;
-                                    </p>
-                                )}
-
-                                <div className="flex items-center justify-between gap-2 pt-1">
-                                    <div className="flex items-center gap-2.5 min-w-0">
-                                        <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-red-600 to-rose-700 flex items-center justify-center text-white font-extrabold text-xs shrink-0 shadow-md shadow-red-950/50">
-                                            {(item.driverName || 'TX').slice(0, 2).toUpperCase()}
-                                        </div>
-                                        <div className="min-w-0">
-                                            <p className="text-[11px] text-slate-400">Tài xế phục vụ</p>
-                                            <p className="text-sm font-bold text-white truncate">
-                                                {item.driverName || `Tài xế #${item.driverId}`}
-                                            </p>
-                                        </div>
-                                    </div>
-
-                                    {formattedTime && (
-                                        <span className="text-[11px] text-slate-400 font-mono shrink-0">
-                                            {formattedTime}
-                                        </span>
-                                    )}
-                                </div>
-                            </div>
-
-                            {item.driverId && onSelectDriverReviews && (
-                                <button
-                                    type="button"
-                                    onClick={() =>
-                                        onSelectDriverReviews({
-                                            id: String(item.driverId),
-                                            name: item.driverName || `Tài xế #${item.driverId}`,
-                                        })
-                                    }
-                                    className="w-full py-2 px-3 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-200 hover:text-white border border-slate-700/80 text-xs font-semibold transition-all cursor-pointer flex items-center justify-center gap-1.5"
-                                >
-                                    <span>Xem tất cả đánh giá tài xế</span>
-                                    <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-                                    </svg>
-                                </button>
-                            )}
+                            <DriverReviewCard
+                                review={item}
+                                showDriverName
+                                showCompletedBadge
+                                onSelectDriver={onSelectDriverReviews}
+                            />
                         </div>
-                    );
-                })}
+                    ))}
+                </div>
+
+                {/* Dấu chấm chỉ thị slide khi có trượt */}
+                {isScrollable && reviews.length > 1 && (
+                    <div className="flex items-center justify-center gap-1.5 mt-3">
+                        {reviews.map((_, idx) => (
+                            <button
+                                key={idx}
+                                type="button"
+                                onClick={() => scrollToCard(idx)}
+                                aria-label={`Xem đánh giá ${idx + 1}`}
+                                className={`h-2 rounded-full transition-all cursor-pointer ${
+                                    activeIndex === idx
+                                        ? 'w-6 bg-amber-400'
+                                        : 'w-2 bg-slate-700 hover:bg-slate-600'
+                                }`}
+                            />
+                        ))}
+                    </div>
+                )}
             </div>
         </section>
     );
