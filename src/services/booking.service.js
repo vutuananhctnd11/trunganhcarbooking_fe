@@ -60,6 +60,86 @@ export class BookingService {
     }
 
     /**
+     * API 1.5 (Phân trang): Xem toàn bộ lịch sử chuyến theo SĐT
+     * GET /api/v1/bookings/history?phone={phone}&page={page}&size={size}
+     */
+    async getBookingHistoryPaginated(phone, page = 0, size = 9) {
+        if (!phone) {
+            return { trips: [], page: 0, size, totalElements: 0, totalPages: 1 };
+        }
+        const cleanPhone = String(phone).replace(/\D/g, '');
+        if (cleanPhone.length < 8) {
+            return { trips: [], page: 0, size, totalElements: 0, totalPages: 1 };
+        }
+
+        const safePage = Math.max(0, parseInt(page, 10) || 0);
+        const safeSize = Math.max(1, parseInt(size, 10) || 9);
+
+        try {
+            const apiRes = await apiClient.get(
+                '/bookings/history',
+                { phone: cleanPhone, page: safePage, size: safeSize },
+                { skipAuthHeaders: true, skipAuthRedirect: true }
+            );
+
+            const pageData = apiRes?.data || apiRes;
+            // Trường hợp Backend trả phân trang chuẩn (Spring Page hoặc { trips, totalTrips, totalElements, totalPages })
+            if (pageData && Array.isArray(pageData.content)) {
+                const totalElements =
+                    typeof pageData.totalElements === 'number'
+                        ? pageData.totalElements
+                        : pageData.content.length;
+                const totalPages =
+                    typeof pageData.totalPages === 'number' && pageData.totalPages > 0
+                        ? pageData.totalPages
+                        : Math.max(1, Math.ceil(totalElements / safeSize));
+
+                return {
+                    trips: pageData.content.map((item) => this.normalizeTripData(item)),
+                    page: typeof pageData.number === 'number' ? pageData.number : safePage,
+                    size: typeof pageData.size === 'number' ? pageData.size : safeSize,
+                    totalElements,
+                    totalPages,
+                };
+            }
+
+            if (pageData && Array.isArray(pageData.trips)) {
+                const totalElements =
+                    typeof pageData.totalTrips === 'number'
+                        ? pageData.totalTrips
+                        : pageData.trips.length;
+                const totalPages = Math.max(1, Math.ceil(totalElements / safeSize));
+                return {
+                    trips: pageData.trips.map((item) => this.normalizeTripData(item)),
+                    page: typeof pageData.page === 'number' ? pageData.page : safePage,
+                    size: typeof pageData.size === 'number' ? pageData.size : safeSize,
+                    totalElements,
+                    totalPages,
+                };
+            }
+
+            // Trường hợp Backend trả mảng phẳng [...] -> tự phân trang phía FE
+            const rawList = Array.isArray(apiRes)
+                ? apiRes
+                : (Array.isArray(pageData) ? pageData : []);
+            const normalized = rawList.map((item) => this.normalizeTripData(item));
+            const totalElements = normalized.length;
+            const totalPages = Math.max(1, Math.ceil(totalElements / safeSize));
+            const start = safePage * safeSize;
+            return {
+                trips: normalized.slice(start, start + safeSize),
+                page: safePage,
+                size: safeSize,
+                totalElements,
+                totalPages,
+            };
+        } catch (err) {
+            console.warn('Backend API 1.5 (/bookings/history) error:', err);
+            throw err;
+        }
+    }
+
+    /**
      * API 1.5: Xem toàn bộ lịch sử chuyến theo SĐT (Không cần login)
      * GET /api/v1/bookings/history?phone={phone}
      */
@@ -84,6 +164,86 @@ export class BookingService {
             console.warn('Backend API 1.5 (/bookings/history) offline or empty:', err);
         }
         return [];
+    }
+
+    /**
+     * API 1.5 (Phân trang): Xem toàn bộ lịch sử chuyến theo SĐT
+     * GET /api/v1/bookings/history?phone={phone}&page={page}&size={size}
+     */
+    async getBookingHistoryPaginated(phone, page = 0, size = 9) {
+        if (!phone) {
+            return { trips: [], page: 0, size, totalElements: 0, totalPages: 1 };
+        }
+        const cleanPhone = String(phone).replace(/\D/g, '');
+        if (cleanPhone.length < 8) {
+            return { trips: [], page: 0, size, totalElements: 0, totalPages: 1 };
+        }
+
+        const safePage = Math.max(0, parseInt(page, 10) || 0);
+        const safeSize = Math.max(1, parseInt(size, 10) || 9);
+
+        try {
+            const apiRes = await apiClient.get(
+                '/bookings/history',
+                { phone: cleanPhone, page: safePage, size: safeSize },
+                { skipAuthHeaders: true, skipAuthRedirect: true }
+            );
+
+            const pageData = apiRes?.data || apiRes;
+            // Trường hợp Backend trả phân trang chuẩn (Spring Page hoặc { trips, totalTrips, totalElements, totalPages })
+            if (pageData && Array.isArray(pageData.content)) {
+                const totalElements =
+                    typeof pageData.totalElements === 'number'
+                        ? pageData.totalElements
+                        : pageData.content.length;
+                const totalPages =
+                    typeof pageData.totalPages === 'number' && pageData.totalPages > 0
+                        ? pageData.totalPages
+                        : Math.max(1, Math.ceil(totalElements / safeSize));
+
+                return {
+                    trips: pageData.content.map((item) => this.normalizeTripData(item)),
+                    page: typeof pageData.number === 'number' ? pageData.number : safePage,
+                    size: typeof pageData.size === 'number' ? pageData.size : safeSize,
+                    totalElements,
+                    totalPages,
+                };
+            }
+
+            if (pageData && Array.isArray(pageData.trips)) {
+                const totalElements =
+                    typeof pageData.totalTrips === 'number'
+                        ? pageData.totalTrips
+                        : pageData.trips.length;
+                const totalPages = Math.max(1, Math.ceil(totalElements / safeSize));
+                return {
+                    trips: pageData.trips.map((item) => this.normalizeTripData(item)),
+                    page: typeof pageData.page === 'number' ? pageData.page : safePage,
+                    size: typeof pageData.size === 'number' ? pageData.size : safeSize,
+                    totalElements,
+                    totalPages,
+                };
+            }
+
+            // Trường hợp Backend trả mảng phẳng [...] -> tự phân trang phía FE
+            const rawList = Array.isArray(apiRes)
+                ? apiRes
+                : (Array.isArray(pageData) ? pageData : []);
+            const normalized = rawList.map((item) => this.normalizeTripData(item));
+            const totalElements = normalized.length;
+            const totalPages = Math.max(1, Math.ceil(totalElements / safeSize));
+            const start = safePage * safeSize;
+            return {
+                trips: normalized.slice(start, start + safeSize),
+                page: safePage,
+                size: safeSize,
+                totalElements,
+                totalPages,
+            };
+        } catch (err) {
+            console.warn('Backend API 1.5 (/bookings/history) error:', err);
+            throw err;
+        }
     }
 
     /**

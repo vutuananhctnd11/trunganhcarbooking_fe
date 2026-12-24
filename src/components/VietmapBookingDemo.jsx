@@ -238,7 +238,12 @@ const FALLBACK_PLACES = [
     { name: 'Ga Hà Nội', address: '120 Lê Duẩn, Văn Miếu, Đống Đa, Hà Nội', lat: 21.0245, lng: 105.8412 },
     { name: 'Trung tâm Hội nghị Quốc gia', address: '57 Phạm Hùng, Mễ Trì, Nam Từ Liêm, Hà Nội', lat: 21.0064, lng: 105.7836 },
 ];
-export default function VietmapBookingDemo({ initialDriverId, fixedTripData }) {
+export default function VietmapBookingDemo({
+    initialDriverId,
+    fixedTripData,
+    mode = 'full',
+    initialBookingData = null,
+}) {
     const navigate = useNavigate();
     const mapContainerRef = useRef(null);
     const mapInstanceRef = useRef(null);
@@ -248,6 +253,7 @@ export default function VietmapBookingDemo({ initialDriverId, fixedTripData }) {
     // Thông tin chuyến cố định (nếu khách chọn gói cước)
     const [isFixedTrip, setIsFixedTrip] = useState(false);
     const [fixedTripInfo, setFixedTripInfo] = useState(null);
+    const [isEditingRouteInBooking, setIsEditingRouteInBooking] = useState(false);
     // Bộ nhớ đệm cache từ khóa tìm kiếm -> Tiết kiệm request tối đa
     const searchCacheRef = useRef(new Map());
     const debounceTimerRef = useRef(null);
@@ -612,12 +618,14 @@ export default function VietmapBookingDemo({ initialDriverId, fixedTripData }) {
         setCouponCode('');
         setCouponMessage(null);
     };
-    const [luggageOption, setLuggageOption] = useState('2 vali to');
+    const [luggageOption, setLuggageOption] = useState('Không có vali');
     const [customNote, setCustomNote] = useState('');
     const [isSubmittingBooking, setIsSubmittingBooking] = useState(false);
     const [bookingMessage, setBookingMessage] = useState(null);
-    // 1. Khởi tạo Bản đồ VIETMAP
+    // 1. Khởi tạo Bản đồ VIETMAP (Chỉ khởi tạo ở màn Home / Full, bỏ ở màn /booking để tiết kiệm request)
     useEffect(() => {
+        if (mode === 'booking')
+            return;
         let isSubscribed = true;
         async function initMap() {
             if (!mapContainerRef.current)
@@ -991,7 +999,7 @@ export default function VietmapBookingDemo({ initialDriverId, fixedTripData }) {
             const fare = calculateFareDetails(oneWayKm, isRoundTrip, waitHours);
             const finalDistanceKm = isRoundTrip ? Number((oneWayKm * 2).toFixed(1)) : oneWayKm;
             const finalDurationMinutes = isRoundTrip ? oneWayDuration * 2 : oneWayDuration;
-            setRouteResult({
+            const computedRoute = {
                 distanceKm: finalDistanceKm,
                 durationMinutes: finalDurationMinutes,
                 estimatedPrice: fare.totalPrice,
@@ -1001,7 +1009,29 @@ export default function VietmapBookingDemo({ initialDriverId, fixedTripData }) {
                 oneWayFare: fare.oneWayFare,
                 returnFare: fare.returnFare,
                 waitingFee: fare.waitingFee,
-            });
+            };
+
+            if (mode === 'home') {
+                const draft = {
+                    pickupInput: pickupInput.trim() || origin.address || '',
+                    dropoffInput: dropoffInput.trim() || dest.address || '',
+                    pickupPoint: origin,
+                    dropoffPoint: dest,
+                    isRoundTrip: Boolean(isRoundTrip),
+                    waitHours: Number(waitHours) || 0,
+                    driverId: driverId ? String(driverId) : '1',
+                    routeResult: computedRoute,
+                    timestamp: Date.now(),
+                };
+                try {
+                    sessionStorage.setItem('tac_booking_draft', JSON.stringify(draft));
+                    sessionStorage.removeItem('tac_booking_fixed_trip');
+                } catch { }
+                navigate('/booking', { state: { bookingDraft: draft } });
+                return;
+            }
+
+            setRouteResult(computedRoute);
             drawRouteLine(coordinates);
         }
         catch (err) {
@@ -1084,6 +1114,33 @@ export default function VietmapBookingDemo({ initialDriverId, fixedTripData }) {
         isFixedTripRef.current = false;
         setFixedTripInfo(null);
     };
+    // Tự động điền dữ liệu khi người dùng chuyển từ Trang chủ (đã tính giá) sang /booking
+    useEffect(() => {
+        if (!initialBookingData || fixedTripData) return;
+        if (initialBookingData.pickupInput) setPickupInput(initialBookingData.pickupInput);
+        if (initialBookingData.dropoffInput) setDropoffInput(initialBookingData.dropoffInput);
+        if (initialBookingData.pickupPoint) {
+            setPickupPoint(initialBookingData.pickupPoint);
+            pickupPointRef.current = initialBookingData.pickupPoint;
+        }
+        if (initialBookingData.dropoffPoint) {
+            setDropoffPoint(initialBookingData.dropoffPoint);
+            dropoffPointRef.current = initialBookingData.dropoffPoint;
+        }
+        if (initialBookingData.isRoundTrip !== undefined) {
+            setIsRoundTrip(Boolean(initialBookingData.isRoundTrip));
+        }
+        if (initialBookingData.waitHours !== undefined) {
+            setWaitHours(Number(initialBookingData.waitHours) || 0);
+        }
+        if (initialBookingData.driverId) {
+            setDriverId(String(initialBookingData.driverId));
+        }
+        if (initialBookingData.routeResult) {
+            setRouteResult(initialBookingData.routeResult);
+        }
+    }, [initialBookingData, fixedTripData]);
+
     // Tự động điền dữ liệu khi người dùng chọn chuyến cố định từ Bảng Giá
     useEffect(() => {
         if (!fixedTripData)
@@ -1252,6 +1309,11 @@ export default function VietmapBookingDemo({ initialDriverId, fixedTripData }) {
                     console.warn('Cannot persist booked trip to localStorage:', e);
                 }
 
+                try {
+                    sessionStorage.removeItem('tac_booking_draft');
+                    sessionStorage.removeItem('tac_booking_fixed_trip');
+                } catch { }
+
                 setBookingSuccessData({
                     tripCode,
                     messengerLink,
@@ -1353,25 +1415,43 @@ export default function VietmapBookingDemo({ initialDriverId, fixedTripData }) {
             </span>
           </div>
           <h2 className="text-xl sm:text-2xl font-bold text-white mt-1">
-            Đặt Xe Điện VinFast - Báo giá công khai - Đón trả tận nơi
+            {mode === 'booking'
+              ? 'Xác Nhận Thông Tin & Đặt Chuyến'
+              : 'Đặt Xe Điện VinFast - Báo giá công khai - Đón trả tận nơi'}
           </h2>
           <p className="text-xs text-slate-400">
-            Chọn lộ trình trên bản đồ, tính khoảng cách chính xác và đặt lịch đón tận nơi.
+            {mode === 'booking'
+              ? 'Kiểm tra lộ trình, điền thông tin liên hệ và thời gian đón để hoàn tất đặt chuyến.'
+              : 'Chọn lộ trình trên bản đồ, tính khoảng cách chính xác và đặt lịch đón tận nơi.'}
           </p>
         </div>
 
-        <button type="button" onClick={handleReset} className="self-start sm:self-auto px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 active:scale-95 transition-all flex items-center gap-1.5 cursor-pointer">
+        <button
+          type="button"
+          onClick={() => {
+            if (mode === 'booking') {
+              try {
+                sessionStorage.removeItem('tac_booking_draft');
+                sessionStorage.removeItem('tac_booking_fixed_trip');
+              } catch { }
+              navigate('/#booking-section');
+            } else {
+              handleReset();
+            }
+          }}
+          className="self-start sm:self-auto px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 active:scale-95 transition-all flex items-center gap-1.5 cursor-pointer"
+        >
           <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
           </svg>
-          <span>Đặt lại</span>
+          <span>{mode === 'booking' ? 'Chọn lại lộ trình' : 'Đặt lại'}</span>
         </button>
       </div>
 
-      {/* BỐ CỤC 2 CỘT: CỘT TO HIỆN BẢN ĐỒ + CỘT NHỎ NHẬP THÔNG TIN CHUYẾN ĐI */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* CỘT TO (7 CỘT): HIỂN THỊ BẢN ĐỒ VIETMAP */}
-        <div className="lg:col-span-7 flex flex-col space-y-3">
+      {/* BỐ CỤC 2 CỘT Ở HOME (TRÊN MOBILE: FORM LÊN TRƯỚC, BẢN ĐỒ XUỐNG DƯỚI) | 1 CỘT CĂN GIỮA Ở /BOOKING */}
+      <div className={mode === 'booking' ? 'max-w-3xl mx-auto' : 'grid grid-cols-1 lg:grid-cols-12 gap-6 items-start'}>
+        {/* CỘT TO (7 CỘT): HIỂN THỊ BẢN ĐỒ VIETMAP (Ẩn hoàn toàn ở mode='booking') */}
+        {mode !== 'booking' && (<div className="order-2 lg:order-1 lg:col-span-7 flex flex-col space-y-3">
           {/* Thông báo khi đang ở chế độ ghim trên map */}
           {mapPickingMode && (<div className="p-3 rounded-2xl bg-red-950/80 border border-red-700 text-xs text-red-200 flex items-center justify-between shadow-lg animate-pulse">
               <span>
@@ -1386,7 +1466,7 @@ export default function VietmapBookingDemo({ initialDriverId, fixedTripData }) {
             </div>)}
 
           {/* Container Bản đồ */}
-          <div className="relative rounded-2xl overflow-hidden border border-slate-800 bg-slate-950 h-[420px] sm:h-[500px] lg:h-[620px] shadow-2xl">
+          <div className="relative rounded-2xl overflow-hidden border border-slate-800 bg-slate-950 h-[300px] sm:h-[420px] lg:h-[620px] shadow-2xl">
             <div ref={mapContainerRef} className="w-full h-full"/>
 
             {/* Loading khi đang tính đường */}
@@ -1399,13 +1479,13 @@ export default function VietmapBookingDemo({ initialDriverId, fixedTripData }) {
 
             {/* Badge hướng dẫn góc dưới bản đồ */}
             <div className="absolute bottom-3 left-3 z-10 bg-slate-900/85 backdrop-blur-md px-3 py-1.5 rounded-xl border border-slate-700/80 text-[11px] text-slate-300 shadow-lg pointer-events-none">
-              {!pickupPoint ? (<span>📍 Nhập hoặc ghim <strong>Điểm đón</strong></span>) : !dropoffPoint ? (<span>🏁 Nhập hoặc ghim <strong>Điểm trả</strong></span>) : (<span>✨ Đã chọn xong 2 điểm. Bấm &quot;Tính giá tiền&quot; ở cột bên phải.</span>)}
+              {!pickupPoint ? (<span>📍 Nhập hoặc ghim <strong>Điểm đón</strong></span>) : !dropoffPoint ? (<span>🏁 Nhập hoặc ghim <strong>Điểm trả</strong></span>) : (<span>✨ Đã chọn xong 2 điểm. Bấm &quot;Tính giá cước&quot; để tiếp tục.</span>)}
             </div>
           </div>
-        </div>
+        </div>)}
 
-        {/* CỘT NHỎ (5 CỘT): NHẬP ĐỊA CHỈ & THÔNG TIN CHUYẾN ĐI */}
-        <div id="booking-trip-info" className="lg:col-span-5 bg-slate-950/90 border border-slate-800 rounded-2xl p-5 shadow-2xl flex flex-col space-y-4 scroll-mt-24">
+        {/* CỘT NHỎ (5 CỘT Ở HOME / FULL Ở /BOOKING): NHẬP ĐỊA CHỈ & THÔNG TIN CHUYẾN ĐI */}
+        <div id="booking-trip-info" className={`${mode === 'booking' ? 'w-full' : 'order-1 lg:order-2 lg:col-span-5'} bg-slate-950/90 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-2xl flex flex-col space-y-4 scroll-mt-24`}>
           <div className="border-b border-slate-800 pb-3">
             <h3 className="text-base font-bold text-white flex items-center gap-2">
               <span className="w-2.5 h-2.5 rounded-full bg-red-500"/>
@@ -1416,6 +1496,67 @@ export default function VietmapBookingDemo({ initialDriverId, fixedTripData }) {
             </p>
           </div>
 
+          {/* TÓM TẮT GỌN Ở /BOOKING KHI ĐÃ CÓ ĐỦ ĐIỂM ĐÓN - TRẢ & GIÁ (không ẩn khi chọn tuyến cố định vì khách cần nhập điểm đón) */}
+          {mode === 'booking' && routeResult && !isFixedTrip && Boolean(pickupInput.trim() && dropoffInput.trim()) && !isEditingRouteInBooking ? (
+            <div className="p-3.5 rounded-xl bg-slate-900/90 border border-slate-800 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Lộ trình đã chọn</span>
+                  {isFixedTrip && fixedTripInfo?.title && (
+                    <span className="text-[10px] font-semibold text-amber-300 bg-amber-950/60 px-2 py-0.5 rounded-full border border-amber-800/50 truncate">
+                      {fixedTripInfo.title}
+                    </span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsEditingRouteInBooking(true)}
+                  className="text-[11px] font-semibold text-red-400 hover:text-red-300 bg-red-950/60 hover:bg-red-900/70 px-2.5 py-1 rounded-lg border border-red-800/60 transition-all cursor-pointer shrink-0"
+                >
+                  Chỉnh sửa
+                </button>
+              </div>
+
+              <div className="space-y-1.5 text-xs">
+                <div className="flex items-start gap-2">
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 mt-1.5 shrink-0" />
+                  <p className="text-slate-200 font-medium leading-snug line-clamp-2">{pickupInput || 'Chưa nhập điểm đón'}</p>
+                </div>
+                <div className="flex items-start gap-2">
+                  <span className="w-2 h-2 rounded-full bg-red-400 mt-1.5 shrink-0" />
+                  <p className="text-slate-200 font-medium leading-snug line-clamp-2">{dropoffInput || 'Chưa nhập điểm trả'}</p>
+                </div>
+              </div>
+
+              <div className="pt-2 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+                <span>
+                  Tài xế: <strong className="text-slate-200">{selectedDriver?.name || 'Trung Anh'}</strong>
+                  {isRoundTrip && <span className="ml-2 text-rose-300 font-semibold">• Khứ hồi 2 chiều{waitHours > 0 ? ` (chờ ${waitHours}h)` : ''}</span>}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleOpenScheduleModal}
+                  className="text-amber-400 hover:text-amber-300 font-semibold underline cursor-pointer"
+                >
+                  Xem lịch lái xe
+                </button>
+              </div>
+            </div>
+          ) : (
+          <>
+          {mode === 'booking' && routeResult && !isFixedTrip && Boolean(pickupInput.trim() && dropoffInput.trim()) && isEditingRouteInBooking && (
+            <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-slate-900 border border-slate-800">
+              <span className="text-xs font-semibold text-slate-300">Chỉnh sửa điểm đón / trả & tùy chọn</span>
+              <button
+                type="button"
+                onClick={() => setIsEditingRouteInBooking(false)}
+                className="text-xs font-bold text-emerald-400 hover:text-emerald-300 cursor-pointer"
+              >
+                Thu gọn ▲
+              </button>
+            </div>
+          )}
+
           {/* Thông báo chuyến cố định nếu đang chọn gói cước */}
           {isFixedTrip && fixedTripInfo && (<div className="p-3 rounded-xl bg-gradient-to-r from-red-950/80 via-slate-900 to-slate-900 border border-red-700/80 shadow-md flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -1423,6 +1564,7 @@ export default function VietmapBookingDemo({ initialDriverId, fixedTripData }) {
                 <span className="text-xs text-slate-300">Gói cố định:</span>
                 <span className="text-xs font-bold text-red-400">{fixedTripInfo.title}</span>
               </div>
+              {mode !== 'booking' && (
               <button type="button" onClick={() => {
                 setIsFixedTrip(false);
                 isFixedTripRef.current = false;
@@ -1431,9 +1573,10 @@ export default function VietmapBookingDemo({ initialDriverId, fixedTripData }) {
                 setDropoffPoint(null);
                 dropoffPointRef.current = null;
                 setRouteResult(null);
-            }} className="text-[11px] text-red-300 hover:text-white font-semibold underline cursor-pointer" title="Bấm để tự do chọn tuyến đường khác và tính lại giá">
+            }} className="text-[11px] text-red-300 hover:text-white font-semibold underline cursor-pointer" title="Quay lại chọn tuyến đường khác">
                 Đổi tuyến khác
               </button>
+              )}
             </div>)}
 
           {/* 1. Điểm Đón (Pickup) */}
@@ -1448,10 +1591,10 @@ export default function VietmapBookingDemo({ initialDriverId, fixedTripData }) {
               {isSearchingPickup && <span className="text-[10px] text-slate-400 animate-pulse">Đang tìm...</span>}
             </label>
             <div className="relative flex items-center">
-              <input type="text" value={pickupInput} onChange={(e) => handleInputChange(e.target.value, 'PICKUP')} placeholder="Nhập địa chỉ đón của bạn" className="w-full pl-3.5 pr-[115px] py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-slate-100 placeholder-slate-500 text-xs sm:text-sm focus:outline-none focus:border-emerald-500 transition-all"/>
+              <input type="text" value={pickupInput} onChange={(e) => handleInputChange(e.target.value, 'PICKUP')} placeholder="Nhập địa chỉ đón của bạn" className={`w-full pl-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-slate-100 placeholder-slate-500 text-xs sm:text-sm focus:outline-none focus:border-emerald-500 transition-all ${mode === 'booking' ? 'pr-3.5' : 'pr-[115px]'}`}/>
 
-              {/* Nút Ghim trên map (Fix lỗi Stale Closure bằng REF) */}
-              <button type="button" onClick={() => {
+              {/* Nút Ghim trên map (Chỉ hiện khi có bản đồ) */}
+              {mode !== 'booking' && (<button type="button" onClick={() => {
             const nextMode = mapPickingMode === 'PICKUP' ? null : 'PICKUP';
             setMapPickingMode(nextMode);
             mapPickingModeRef.current = nextMode;
@@ -1462,7 +1605,7 @@ export default function VietmapBookingDemo({ initialDriverId, fixedTripData }) {
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/>
                 </svg>
                 <span>{mapPickingMode === 'PICKUP' ? 'Đang chọn' : 'Ghim map'}</span>
-              </button>
+              </button>)}
             </div>
 
             {/* Dropdown Gợi ý Autocomplete Điểm Đón */}
@@ -1488,12 +1631,14 @@ export default function VietmapBookingDemo({ initialDriverId, fixedTripData }) {
               {isSearchingDropoff && <span className="text-[10px] text-slate-400 animate-pulse">Đang tìm...</span>}
             </label>
             <div className="relative flex items-center">
-              <input type="text" value={dropoffInput} disabled={isFixedTrip} onChange={(e) => handleInputChange(e.target.value, 'DROPOFF')} placeholder={isFixedTrip ? 'Điểm trả cố định theo gói cước' : 'Nhập địa chỉ đến (VD: Sân bay Nội Bài...)'} className={`w-full pl-3.5 py-2.5 rounded-xl border text-xs sm:text-sm focus:outline-none transition-all ${isFixedTrip
-            ? 'bg-slate-900/50 border-red-900/50 text-slate-300 cursor-not-allowed font-medium pr-3.5'
+              <input type="text" value={dropoffInput} disabled={isFixedTrip} onChange={(e) => handleInputChange(e.target.value, 'DROPOFF')} placeholder={isFixedTrip ? 'Điểm trả cố định theo gói cước' : 'Nhập địa chỉ đến (VD: Sân bay Nội Bài...)'} className={`w-full pl-3.5 py-2.5 rounded-xl border text-xs sm:text-sm focus:outline-none transition-all ${isFixedTrip || mode === 'booking'
+            ? isFixedTrip
+              ? 'bg-slate-900/50 border-red-900/50 text-slate-300 cursor-not-allowed font-medium pr-3.5'
+              : 'bg-slate-900 border-slate-700 text-slate-100 placeholder-slate-500 focus:border-red-500 pr-3.5'
             : 'bg-slate-900 border-slate-700 text-slate-100 placeholder-slate-500 focus:border-red-500 pr-[115px]'}`}/>
 
-              {/* Nút Ghim trên map (Ẩn khi là chuyến cố định vì điểm trả đã điền sẵn) */}
-              {!isFixedTrip && (<button type="button" onClick={() => {
+              {/* Nút Ghim trên map (Ẩn khi là chuyến cố định hoặc ở mode='booking') */}
+              {!isFixedTrip && mode !== 'booking' && (<button type="button" onClick={() => {
                 const nextMode = mapPickingMode === 'DROPOFF' ? null : 'DROPOFF';
                 setMapPickingMode(nextMode);
                 mapPickingModeRef.current = nextMode;
@@ -1542,7 +1687,8 @@ export default function VietmapBookingDemo({ initialDriverId, fixedTripData }) {
               </button>
             </div>
 
-            {/* Combobox chọn tài xế */}
+            {/* Combobox chọn tài xế (chỉ hiện khi có từ 2 tài xế trở lên) */}
+            {driversList.length > 1 && (
             <div className="relative">
               <select
                 value={driverId}
@@ -1561,6 +1707,7 @@ export default function VietmapBookingDemo({ initialDriverId, fixedTripData }) {
                 </svg>
               </div>
             </div>
+            )}
 
             {/* Thẻ xem trước trực quan tài xế đang chọn (Preview Card không cần nhấn tính giá) */}
             {selectedDriver && (
@@ -1656,17 +1803,19 @@ export default function VietmapBookingDemo({ initialDriverId, fixedTripData }) {
                 </p>
               </div>)}
           </div>
+          </>
+          )}
 
           {/* Lỗi nếu có */}
           {routeError && (<div className="p-2.5 rounded-xl bg-red-950/70 border border-red-800 text-red-300 text-xs">
               {routeError}
             </div>)}
 
-          {/* BƯỚC 1: NÚT TÍNH GIÁ TIỀN (Chỉ hiện khi chưa tính giá) */}
-          {!routeResult ? (<div className="pt-2">
+          {/* BƯỚC 1: NÚT TÍNH GIÁ TIỀN (Luôn hiện ở mode='home' hoặc khi chưa tính giá) */}
+          {(mode === 'home' || !routeResult) ? (<div className="pt-2">
               <button type="button" onClick={handleCalculateFare} disabled={isCalculatingRoute || !pickupInput.trim() || !dropoffInput.trim()} className="w-full py-3.5 px-4 rounded-xl font-bold text-sm text-white bg-gradient-to-r from-red-600 via-rose-600 to-red-700 hover:from-red-500 hover:to-red-600 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed transition-all shadow-xl shadow-red-900/40 flex items-center justify-center gap-2 cursor-pointer">
                 {isCalculatingRoute ? (<span>Đang tính lộ trình...</span>) : (<>
-                    <span>Tính giá tiền chuyến đi</span>
+                    <span>{mode === 'home' ? 'Tính giá cước & Đặt chuyến' : 'Tính giá tiền chuyến đi'}</span>
                     <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M14 5l7 7m0 0l-7 7m7-7H3"/>
                     </svg>
@@ -1935,7 +2084,6 @@ export default function VietmapBookingDemo({ initialDriverId, fixedTripData }) {
                       <div>
                         <label className="block text-[11px] font-medium text-slate-300 mb-1 flex items-center justify-between">
                           <span>Mã giảm giá / Voucher</span>
-                          <span className="text-[10px] text-slate-500">Mã gợi ý: TRUNGANH50K, VINFAST50</span>
                         </label>
                         <div className="flex gap-2">
                           <input type="text" value={couponCode} onChange={(e) => setCouponCode(e.target.value.toUpperCase())} placeholder="Nhập mã ưu đãi..." className="flex-1 px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-slate-100 text-xs uppercase font-mono tracking-wider focus:outline-none focus:border-red-500"/>

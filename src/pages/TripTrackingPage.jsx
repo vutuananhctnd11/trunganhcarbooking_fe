@@ -395,7 +395,7 @@ export default function TripTrackingPage() {
                     <Link to="/" className="flex items-center gap-3 group text-slate-300 hover:text-white transition-colors no-underline min-w-0">
                         <div className="relative flex items-center justify-center shrink-0">
                             <img
-                                src="/trunganhcar_logo.png"
+                                src="https://res.cloudinary.com/dzueehiwb/image/upload/v1798085255/trunganhcar_logo_exw8xj.png"
                                 alt="Trung Anh Car Logo"
                                 className="h-11 sm:h-14 w-auto object-contain filter drop-shadow-[0_4px_12px_rgba(220,38,38,0.35)] group-hover:scale-105 transition-transform duration-200"
                             />

@@ -101,7 +101,7 @@ export default function DriverLoginPage() {
                 {/* Header */}
                 <div className="px-6 pt-6 pb-4 border-b border-slate-800/80 bg-gradient-to-r from-slate-900 via-slate-900 to-red-950/30 flex items-center gap-3">
                     <img
-                        src="/trunganhcar_logo.png"
+                        src="https://res.cloudinary.com/dzueehiwb/image/upload/v1798085255/trunganhcar_logo_exw8xj.png"
                         alt="Trung Anh Car"
                         className="h-11 w-auto object-contain filter drop-shadow-[0_2px_10px_rgba(220,38,38,0.4)]"
                     />
@@ -180,7 +180,7 @@ export default function DriverLoginPage() {
                                 type="tel"
                                 value={phone}
                                 onChange={(e) => setPhone(e.target.value)}
-                                placeholder="VD: 0362882882"
+                                placeholder="Nhập số điện thoại"
                                 required
                                 className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-sm focus:outline-none focus:border-red-500 focus:ring-1 focus:ring-red-500 transition-colors"
                             />
@@ -239,7 +239,7 @@ export default function DriverLoginPage() {
                                 type="tel"
                                 value={registerPhone}
                                 onChange={(e) => setRegisterPhone(e.target.value)}
-                                placeholder="VD: 0988123456"
+                                placeholder="Nhập số điện thoại"
                                 required
                                 className="w-full px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-sm focus:outline-none focus:border-red-500"
                             />

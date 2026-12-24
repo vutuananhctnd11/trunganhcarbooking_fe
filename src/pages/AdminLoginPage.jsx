@@ -108,7 +108,7 @@ export default function AdminLoginPage() {
                             type="tel"
                             value={phone}
                             onChange={(e) => setPhone(e.target.value)}
-                            placeholder="VD: 0362882882"
+                            placeholder="Nhập số điện thoại"
                             required
                             className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-sm focus:outline-none focus:border-red-500 focus:ring-1 focus:ring-red-500 transition-colors"
                         />

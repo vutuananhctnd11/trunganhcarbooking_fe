@@ -153,7 +153,7 @@ export default function DriverAuthModal({ isOpen, onClose, onLoginSuccess }) {
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
                 Số điện thoại tài xế
               </label>
-              <input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="VD: 0362882882" required className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-sm focus:outline-none focus:border-red-500 focus:ring-1 focus:ring-red-500 transition-colors"/>
+              <input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Nhập số điện thoại" required className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-sm focus:outline-none focus:border-red-500 focus:ring-1 focus:ring-red-500 transition-colors"/>
             </div>
 
             <div>
@@ -184,7 +184,7 @@ export default function DriverAuthModal({ isOpen, onClose, onLoginSuccess }) {
               <label className="block text-xs font-semibold text-slate-300 mb-1">
                 Số điện thoại liên hệ
               </label>
-              <input type="tel" value={registerPhone} onChange={(e) => setRegisterPhone(e.target.value)} placeholder="VD: 0988123456" required className="w-full px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-sm focus:outline-none focus:border-red-500 transition-colors"/>
+              <input type="tel" value={registerPhone} onChange={(e) => setRegisterPhone(e.target.value)} placeholder="Nhập số điện thoại" required className="w-full px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-sm focus:outline-none focus:border-red-500 transition-colors"/>
             </div>
 
             <div>

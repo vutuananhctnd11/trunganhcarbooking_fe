@@ -6,7 +6,7 @@ import { bookingService } from '../services/booking.service';
 /**
  * Badge hiển thị trạng thái chuyến đi
  */
-function TripStatusBadge({ status }) {
+export function TripStatusBadge({ status }) {
     const s = String(status || 'PENDING').toUpperCase();
     if (s === 'COMPLETED') {
         return (
@@ -104,6 +104,12 @@ export default function TripLookupModal({ isOpen, onClose, initialPhone = '' }) 
         }
     };
 
+    const handleGoToHistoryPage = () => {
+        const clean = phone.replace(/\D/g, '');
+        onClose();
+        navigate(clean ? `/history?phone=${encodeURIComponent(clean)}` : '/history');
+    };
+
     const handleGoToTracking = (tripCode) => {
         onClose();
         navigate(`/trip/${tripCode}`);
@@ -178,7 +184,7 @@ export default function TripLookupModal({ isOpen, onClose, initialPhone = '' }) 
                                     type="tel"
                                     value={phone}
                                     onChange={(e) => setPhone(e.target.value)}
-                                    placeholder="Nhập SĐT (VD: 0912888999...)"
+                                    placeholder="Nhập số điện thoại đặt xe..."
                                     className="w-full pl-3.5 pr-8 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-slate-100 text-xs sm:text-sm font-medium focus:outline-none focus:border-red-500 transition-colors placeholder-slate-500"
                                     autoFocus
                                 />
@@ -227,31 +233,22 @@ export default function TripLookupModal({ isOpen, onClose, initialPhone = '' }) 
                         )}
                     </form>
 
-                    {/* Bộ lọc Tab: Chuyến sắp tới (Gần nhất - API 1.4) vs Toàn bộ lịch sử (API 1.5) */}
-                    <div className="flex items-center gap-2 p-1 rounded-xl bg-slate-950 border border-slate-800">
-                        <button
-                            type="button"
-                            onClick={() => handleChangeTab('UPCOMING')}
-                            className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
-                                activeTab === 'UPCOMING'
-                                    ? 'bg-red-600 text-white shadow-md shadow-red-950/50'
-                                    : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900'
-                            }`}
-                        >
+                    {/* Thanh chuyển nhanh: Chuyến sắp tới (Popup) | Xem toàn bộ lịch sử (Màn riêng) */}
+                    <div className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-950 border border-slate-800">
+                        <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-400">
                             <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
                             <span>Chuyến sắp tới (Gần nhất)</span>
-                        </button>
+                        </span>
 
                         <button
                             type="button"
-                            onClick={() => handleChangeTab('HISTORY')}
-                            className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
-                                activeTab === 'HISTORY'
-                                    ? 'bg-red-600 text-white shadow-md shadow-red-950/50'
-                                    : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900'
-                            }`}
+                            onClick={handleGoToHistoryPage}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white text-xs font-semibold border border-slate-700 transition-colors cursor-pointer shrink-0"
                         >
-                            <span>Toàn bộ lịch sử</span>
+                            <span>Xem toàn bộ lịch sử</span>
+                            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                            </svg>
                         </button>
                     </div>
 

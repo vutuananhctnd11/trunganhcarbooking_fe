@@ -166,7 +166,7 @@ export default function BookingForm() {
             <label htmlFor={phoneId} className="block text-xs font-medium text-slate-300 mb-1.5">
               Số điện thoại liên hệ <span className="text-red-500">*</span>
             </label>
-            <input id={phoneId} type="tel" name="phone" placeholder="0912 345 678" value={formData.phone} onChange={handleChange} className={`w-full px-3.5 py-2.5 rounded-xl bg-slate-950/70 border text-slate-100 placeholder-slate-500 text-sm focus:outline-none focus:ring-2 transition-all ${errors.phone
+            <input id={phoneId} type="tel" name="phone" placeholder="Nhập số điện thoại" value={formData.phone} onChange={handleChange} className={`w-full px-3.5 py-2.5 rounded-xl bg-slate-950/70 border text-slate-100 placeholder-slate-500 text-sm focus:outline-none focus:ring-2 transition-all ${errors.phone
             ? 'border-red-500 focus:ring-red-500/40'
             : 'border-slate-800 focus:border-red-500 focus:ring-red-500/30'}`}/>
             {errors.phone && <p className="text-red-400 text-xs mt-1">{errors.phone}</p>}

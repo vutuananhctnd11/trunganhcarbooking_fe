@@ -6,3 +6,9 @@ Disallow: /driver
 Disallow: /admin/
 Disallow: /admin
 Disallow: /trip/
+Disallow: /history
+Disallow: /demo-map
+Disallow: /forbidden
+Disallow: /403
+
+Sitemap: https://trunganhcar.io.vn/sitemap.xml

@@ -1,6 +1,8 @@
 import React, { useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom';
 import HomePage from './pages/HomePage';
+import BookingPage from './pages/BookingPage';
+import TripHistoryPage from './pages/TripHistoryPage';
 import TripTrackingPage from './pages/TripTrackingPage';
 import DemoMapPage from './pages/DemoMapPage';
 import DriverSchedulePage from './pages/DriverSchedulePage';
@@ -64,8 +66,9 @@ function AuthNavigationHandler() {
 }
 
 /**
- * Gắn động meta robots noindex, nofollow cho các trang nội bộ (/driver, /admin, /trip)
- * và tự động xóa khi quay về trang chủ (/).
+ * Gắn động meta robots & canonical URL theo route hiện tại:
+ * - noindex, nofollow cho các trang nội bộ/phụ (/driver, /admin, /trip, /history, /demo-map, /forbidden, /403)
+ * - index, follow + canonical URL cho các trang công khai (/, /booking)
  */
 function SeoRobotsHandler() {
     const location = useLocation();
@@ -76,22 +79,28 @@ function SeoRobotsHandler() {
         const isNoIndexPage =
             path.startsWith('/driver') ||
             path.startsWith('/admin') ||
-            path.startsWith('/trip');
+            path.startsWith('/trip') ||
+            path.startsWith('/history') ||
+            path.startsWith('/demo-map') ||
+            path.startsWith('/forbidden') ||
+            path.startsWith('/403');
 
-        const existingMeta = document.head.querySelector('meta[name="robots"]');
-
-        if (isNoIndexPage) {
-            if (existingMeta) {
-                existingMeta.setAttribute('content', 'noindex, nofollow');
-            } else {
-                const meta = document.createElement('meta');
-                meta.setAttribute('name', 'robots');
-                meta.setAttribute('content', 'noindex, nofollow');
-                document.head.appendChild(meta);
-            }
-        } else if (existingMeta) {
-            existingMeta.remove();
+        let robotsMeta = document.head.querySelector('meta[name="robots"]');
+        if (!robotsMeta) {
+            robotsMeta = document.createElement('meta');
+            robotsMeta.setAttribute('name', 'robots');
+            document.head.appendChild(robotsMeta);
         }
+        robotsMeta.setAttribute('content', isNoIndexPage ? 'noindex, nofollow' : 'index, follow');
+
+        const canonicalUrl = `https://trunganhcar.io.vn${path === '/' ? '/' : path}`;
+        let canonicalLink = document.head.querySelector('link[rel="canonical"]');
+        if (!canonicalLink) {
+            canonicalLink = document.createElement('link');
+            canonicalLink.setAttribute('rel', 'canonical');
+            document.head.appendChild(canonicalLink);
+        }
+        canonicalLink.setAttribute('href', canonicalUrl);
     }, [location.pathname]);
 
     return null;
@@ -104,6 +113,8 @@ function App() {
             <AuthNavigationHandler />
             <Routes>
                 <Route path="/" element={<HomePage />} />
+                <Route path="/booking" element={<BookingPage />} />
+                <Route path="/history" element={<TripHistoryPage />} />
                 <Route path="/trip/:code" element={<TripTrackingPage />} />
                 <Route path="/demo-map" element={<DemoMapPage />} />
                 <Route path="/driver/login" element={<DriverLoginPage />} />

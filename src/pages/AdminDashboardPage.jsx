@@ -1166,7 +1166,7 @@ export default function AdminDashboardPage() {
                                     type="tel"
                                     value={lookupPhone}
                                     onChange={(e) => setLookupPhone(e.target.value)}
-                                    placeholder="Nhập SĐT khách hàng (VD: 0362882882)"
+                                    placeholder="Nhập SĐT khách hàng..."
                                     className="flex-1 px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-sm focus:outline-none focus:border-red-500"
                                 />
                                 <button
@@ -1259,7 +1259,7 @@ export default function AdminDashboardPage() {
                                         value={driverForm.phone}
                                         onChange={(e) => setDriverForm({ ...driverForm, phone: e.target.value })}
                                         required
-                                        placeholder="VD: 0362882882"
+                                        placeholder="Nhập số điện thoại"
                                         className="w-full px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs focus:outline-none focus:border-red-500"
                                     />
                                 </div>

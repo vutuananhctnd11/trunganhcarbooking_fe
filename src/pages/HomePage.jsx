@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate, useLocation } from 'react-router-dom';
 import VehicleShowcase from '../components/VehicleShowcase';
 import CampaignBanner from '../components/CampaignBanner';
 import VietmapBookingDemo from '../components/VietmapBookingDemo';
@@ -11,6 +11,8 @@ import DriverReviewsModal from '../components/DriverReviewsModal';
 import { driverService } from '../services/driverService';
 
 export default function HomePage() {
+    const navigate = useNavigate();
+    const location = useLocation();
     const [selectedDriverId, setSelectedDriverId] = useState('1');
     const [fixedTripData, setFixedTripData] = useState(null);
     const [isDriverModalOpen, setIsDriverModalOpen] = useState(false);
@@ -31,6 +33,18 @@ export default function HomePage() {
         }
     }, []);
 
+    useEffect(() => {
+        if (!location.hash) return;
+        const targetId = location.hash.replace('#', '');
+        const timer = setTimeout(() => {
+            const el = document.getElementById(targetId);
+            if (el) {
+                el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }
+        }, 120);
+        return () => clearTimeout(timer);
+    }, [location.hash]);
+
     const handleQuickLookup = (e) => {
         if (e) e.preventDefault();
         setLookupPhone(quickPhoneInput.trim());
@@ -46,7 +60,7 @@ export default function HomePage() {
                     <Link to="/" className="flex items-center gap-2 sm:gap-3.5 group cursor-pointer no-underline shrink-0 min-w-0">
                         <div className="relative flex items-center justify-center shrink-0">
                             <img
-                                src="/trunganhcar_logo.png"
+                                src="https://res.cloudinary.com/dzueehiwb/image/upload/v1798085255/trunganhcar_logo_exw8xj.png"
                                 alt="Trung Anh Car Logo"
                                 className="h-11 sm:h-16 md:h-20 w-auto object-contain filter drop-shadow-[0_4px_16px_rgba(220,38,38,0.35)] group-hover:scale-105 transition-transform duration-300"
                             />
@@ -307,6 +321,7 @@ export default function HomePage() {
                 }}
             />
 
+            <main>
             {/* Banner Quảng Cáo Chiến Dịch Ưu Đãi (Preview Campaign Banner) */}
             <section aria-label="Chiến dịch ưu đãi">
                 <CampaignBanner />
@@ -318,8 +333,8 @@ export default function HomePage() {
                 <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[300px] bg-red-600/10 blur-[130px] rounded-full pointer-events-none" />
 
                 <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
-                    <div className="text-center max-w-3xl mx-auto mb-8 sm:mb-10">
-                        <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-red-950/70 border border-red-800/50 text-red-300 text-xs font-semibold mb-4 shadow-sm">
+                    <div className="text-center max-w-3xl mx-auto mb-6 sm:mb-8">
+                        <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-red-950/70 border border-red-800/50 text-red-300 text-xs font-semibold mb-3.5 shadow-sm">
                             <span className="w-2 h-2 rounded-full bg-red-500 animate-ping" />
                             <span>Dịch vụ đặt xe cao cấp</span>
                         </div>
@@ -331,73 +346,78 @@ export default function HomePage() {
                             </span>
                         </h1>
 
-                        <p className="mt-3.5 sm:mt-4 text-sm sm:text-lg text-slate-300 leading-relaxed max-w-2xl mx-auto">
+                        <p className="mt-3 sm:mt-3.5 text-sm sm:text-lg text-slate-300 leading-relaxed max-w-2xl mx-auto">
                             Phục vụ xe điện VinFast hiện đại, nội thất sạch sẽ, không mùi xe dịch vụ.
                         </p>
 
-                        {/* Thanh tra cứu nhanh chuyến đi theo số điện thoại */}
-                        <div className="mt-6 max-w-lg mx-auto">
-                            <form
-                                onSubmit={handleQuickLookup}
-                                className="p-1.5 sm:p-2 rounded-2xl bg-slate-900/90 border border-slate-800 hover:border-slate-700 shadow-xl flex items-center gap-2 transition-all"
-                            >
-                                <div className="pl-2 sm:pl-3 flex items-center gap-2 text-slate-400 shrink-0">
-                                    <svg className="w-4 h-4 text-red-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-                                    </svg>
-                                    <span className="text-xs font-semibold text-slate-300 hidden sm:inline">Tra cứu:</span>
-                                </div>
-                                <input
-                                    type="tel"
-                                    placeholder="Nhập SĐT để tra cứu chuyến đã đặt..."
-                                    value={quickPhoneInput}
-                                    onChange={(e) => setQuickPhoneInput(e.target.value)}
-                                    className="flex-1 bg-transparent border-0 px-2 py-1.5 text-xs sm:text-sm text-white placeholder-slate-500 focus:outline-none"
-                                />
-                                <button
-                                    type="submit"
-                                    className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-bold transition-all shadow-md shadow-red-950/50 cursor-pointer shrink-0"
-                                >
-                                    Tra cứu
-                                </button>
-                            </form>
-                        </div>
-
-                        {/* Bộ 3 Badge cam kết bắt buộc */}
-                        <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5 sm:gap-3 text-xs sm:text-sm font-medium">
-                            <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-slate-900 border border-slate-700/80 text-slate-200 shadow-md">
+                        {/* Bộ 3 Badge cam kết */}
+                        <div className="mt-4 sm:mt-5 flex flex-wrap items-center justify-center gap-2 sm:gap-3 text-xs sm:text-sm font-medium">
+                            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-900 border border-slate-700/80 text-slate-200 shadow-md">
                                 <svg className="w-4 h-4 text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" />
                                 </svg>
                                 Xe điện không mùi
                             </span>
-                            <span className="text-slate-600">•</span>
-                            <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-slate-900 border border-slate-700/80 text-slate-200 shadow-md">
+                            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-900 border border-slate-700/80 text-slate-200 shadow-md">
                                 <svg className="w-4 h-4 text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" />
                                 </svg>
                                 Đúng giờ 100%
                             </span>
-                            <span className="text-slate-600">•</span>
-                            <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-slate-900 border border-slate-700/80 text-slate-200 shadow-md">
+                            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-900 border border-slate-700/80 text-slate-200 shadow-md">
                                 <svg className="w-4 h-4 text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" />
                                 </svg>
                                 Giá trọn gói rõ ràng
                             </span>
                         </div>
+
+                        {/* Lối tắt tra cứu chuyến gọn nhẹ (không gây nhầm với ô nhập địa chỉ) */}
+                        <div className="mt-4 flex justify-center">
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setLookupPhone('');
+                                    setIsLookupModalOpen(true);
+                                }}
+                                className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-slate-900/80 hover:bg-slate-800 border border-slate-700/70 hover:border-red-500/60 text-xs text-slate-300 hover:text-white transition-all cursor-pointer"
+                            >
+                                <svg className="w-3.5 h-3.5 text-red-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                                </svg>
+                                <span>Đã đặt xe? <strong className="text-red-400">Tra cứu chuyến đi</strong></span>
+                            </button>
+                        </div>
                     </div>
 
-                    {/* KHỐI ĐẶT XE CHÍNH: BẢN ĐỒ VIETMAP + FORM 2 CỘT TÍNH GIÁ & ĐẶT LỊCH */}
+                    {/* KHỐI ĐẶT XE CHÍNH: BẢN ĐỒ VIETMAP + CHỌN ĐIỂM ĐÓN/TRẢ & TÍNH GIÁ CƯỚC */}
                     <div id="booking-section" className="mb-14 scroll-mt-24">
-                        <VietmapBookingDemo initialDriverId={selectedDriverId} fixedTripData={fixedTripData} />
+                        <VietmapBookingDemo mode="home" initialDriverId={selectedDriverId} fixedTripData={fixedTripData} />
                     </div>
 
                     {/* BẢNG GIÁ DỊCH VỤ VÀ DANH SÁCH TÀI XẾ */}
                     <div className="mt-12 pt-10 border-t border-slate-800">
                         <PricingAndDrivers
-                            onSelectDriver={(id) => setSelectedDriverId(id)}
-                            onSelectFixedTrip={(trip) => setFixedTripData(trip)}
+                            onSelectDriver={(id) => {
+                                setSelectedDriverId(id);
+                                try {
+                                    sessionStorage.removeItem('tac_booking_fixed_trip');
+                                    sessionStorage.removeItem('tac_booking_draft');
+                                } catch { }
+                                navigate(`/booking?driverId=${encodeURIComponent(id)}`, {
+                                    state: { driverId: id },
+                                });
+                            }}
+                            onSelectFixedTrip={(trip) => {
+                                setFixedTripData(trip);
+                                try {
+                                    sessionStorage.setItem('tac_booking_fixed_trip', JSON.stringify(trip));
+                                    sessionStorage.removeItem('tac_booking_draft');
+                                } catch { }
+                                navigate('/booking', {
+                                    state: { fixedTripData: trip },
+                                });
+                            }}
                         />
                     </div>
 
@@ -433,19 +453,25 @@ export default function HomePage() {
                     </div>
                 </div>
             </section>
+            </main>
 
             {/* Footer Chân Trang */}
             <footer className="border-t border-slate-800 bg-slate-950 pt-10 pb-20 sm:pb-10">
                 <div className="max-w-7xl mx-auto px-4 flex flex-col items-center text-center space-y-4">
                     <div className="flex items-center gap-3">
                         <img
-                            src="/trunganhcar_logo.png"
+                            src="https://res.cloudinary.com/dzueehiwb/image/upload/v1798085255/trunganhcar_logo_exw8xj.png"
                             alt="Trung Anh Car Logo"
                             className="h-12 w-auto object-contain filter drop-shadow-[0_2px_8px_rgba(220,38,38,0.3)]"
                         />
-                        <span className="text-base font-bold tracking-wider text-slate-200">
-                            TRUNG ANH CAR BOOKING
-                        </span>
+                        <div className="flex flex-col leading-tight">
+                            <span className="text-base font-bold tracking-wider text-slate-200">
+                                TRUNG ANH CAR BOOKING
+                            </span>
+                            <span className="text-sm font-bold tracking-wider text-red-400">
+                                An toàn trên mọi hành trình!
+                            </span>
+                        </div>
                     </div>
 
                     <p className="text-xs text-slate-400 max-w-lg leading-relaxed">
@@ -462,7 +488,7 @@ export default function HomePage() {
                         </Link>
                         <span>•</span>
                         <a href="tel:0362.882.882" className="hover:text-red-400 transition-colors no-underline">
-                            Hotline 0362.882.882
+                            Hotline hỗ trợ kỹ thuật: 0829 334 910
                         </a>
                     </div>
 

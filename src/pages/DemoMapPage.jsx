@@ -7,7 +7,7 @@ export default function DemoMapPage() {
       <header className="sticky top-0 z-30 bg-slate-900/90 backdrop-blur-md border-b border-slate-800">
         <div className="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between">
           <Link to="/" className="flex items-center gap-3 group text-slate-300 hover:text-white transition-colors no-underline">
-            <img src="/trunganhcar_logo.png" alt="Trung Anh Car Logo" className="h-10 sm:h-12 w-auto object-contain filter drop-shadow group-hover:scale-105 transition-transform"/>
+            <img src="https://res.cloudinary.com/dzueehiwb/image/upload/v1798085255/trunganhcar_logo_exw8xj.png" alt="Trung Anh Car Logo" className="h-10 sm:h-12 w-auto object-contain filter drop-shadow group-hover:scale-105 transition-transform"/>
             <div>
               <span className="font-extrabold text-sm sm:text-base tracking-wide text-white block leading-tight">
                 TRUNG ANH CAR

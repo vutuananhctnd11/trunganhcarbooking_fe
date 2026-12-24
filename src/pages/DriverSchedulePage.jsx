@@ -613,7 +613,7 @@ export default function DriverSchedulePage() {
                 <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-20 flex items-center justify-between">
                     <Link to="/" className="flex items-center gap-2.5 no-underline group">
                         <img
-                            src="/trunganhcar_logo.png"
+                            src="https://res.cloudinary.com/dzueehiwb/image/upload/v1798085255/trunganhcar_logo_exw8xj.png"
                             alt="Logo"
                             className="h-10 sm:h-12 w-auto object-contain filter drop-shadow-[0_2px_10px_rgba(220,38,38,0.4)] group-hover:scale-105 transition-transform"
                         />
