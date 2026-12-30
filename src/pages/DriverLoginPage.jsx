@@ -35,12 +35,8 @@ export default function DriverLoginPage() {
         setErrorMessage('');
         setIsLoading(true);
         try {
-            const res = await driverService.login(phone, password);
-            if (res.success && res.driver) {
-                navigate(redirectPath, { replace: true });
-            } else {
-                setErrorMessage(res.message || 'Số điện thoại hoặc mật khẩu không chính xác.');
-            }
+            await driverService.login(phone, password);
+            navigate(redirectPath, { replace: true });
         } catch (err) {
             setErrorMessage(err?.message || 'Không thể kết nối đến máy chủ.');
         } finally {
@@ -68,11 +64,11 @@ export default function DriverLoginPage() {
                 vehicleModel: registerCarModel.trim(),
                 password: registerPassword.trim(),
             });
-            if (res.success && res.driver) {
-                navigate(redirectPath, { replace: true });
-            } else {
-                setErrorMessage(res.message || 'Đăng ký tài xế thất bại.');
-            }
+            setAuthNotice(res.message || 'Đăng ký thành công. Vui lòng chờ quản trị viên duyệt tài khoản.');
+            setPhone(registerPhone.trim());
+            setRegisterPassword('');
+            setConfirmPassword('');
+            setActiveTab('LOGIN');
         } catch (err) {
             setErrorMessage(err?.message || 'Lỗi kết nối máy chủ.');
         } finally {

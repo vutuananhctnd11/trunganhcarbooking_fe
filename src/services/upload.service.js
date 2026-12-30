@@ -12,7 +12,7 @@ export class UploadService {
      * @param {string} folder Thư mục phân loại lưu trữ (vd: 'drivers', 'banners', 'promotions', 'general')
      * @returns {Promise<{ url: string, publicId: string, format: string, width: number, height: number, bytes: number, originalFilename: string }>}
      */
-    async uploadImage(file, folder = 'general') {
+    async uploadImage(file, folder = 'general', options) {
         if (!file) {
             throw new Error('Vui lòng chọn tệp hình ảnh để tải lên');
         }
@@ -20,7 +20,7 @@ export class UploadService {
         const formData = new FormData();
         formData.append('file', file);
 
-        const res = await apiClient.upload('/uploads', formData, { folder });
+        const res = await apiClient.upload('/uploads', formData, { folder }, options);
         const data = res?.data || res;
         if (!data || !data.url) {
             throw new Error(res?.message || 'Không thể tải ảnh lên máy chủ Cloudinary');

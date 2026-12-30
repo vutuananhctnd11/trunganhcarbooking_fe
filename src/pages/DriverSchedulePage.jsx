@@ -581,12 +581,19 @@ export default function DriverSchedulePage() {
         return next15Days.reduce((sum, d) => sum + (d.tripsCount || 0), 0);
     }, [next15Days]);
 
-    const handleLogout = () => {
-        driverService.logout();
-        setCurrentDriver(null);
-        navigate('/driver/login', {
-            state: { message: 'Bạn đã đăng xuất tài khoản tài xế.' },
-        });
+    const [logoutError, setLogoutError] = useState('');
+    const handleLogout = async () => {
+        setLogoutError('');
+        try {
+            await driverService.logout();
+            setCurrentDriver(null);
+            navigate('/driver/login', {
+                replace: true,
+                state: { message: 'Bạn đã đăng xuất tài khoản tài xế.' },
+            });
+        } catch {
+            setLogoutError('Chưa thể đăng xuất. Vui lòng thử lại.');
+        }
     };
 
     const formatVND = (amount) => {
@@ -596,6 +603,7 @@ export default function DriverSchedulePage() {
 
     return (
         <div className="min-h-screen bg-slate-950 text-slate-100 selection:bg-red-600 selection:text-white pb-16">
+            {logoutError && <p role="alert" className="p-3 text-center text-red-300">{logoutError}</p>}
             {/* Toast thông báo lưu thành công */}
             {saveSuccessToast && (
                 <div className="fixed top-24 right-4 sm:right-8 z-50 p-4 rounded-2xl bg-emerald-950/95 border border-emerald-600 text-white shadow-2xl flex items-center gap-3">

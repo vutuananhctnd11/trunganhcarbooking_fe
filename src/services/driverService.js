@@ -8,7 +8,6 @@ import { apiClient, ApiException } from './apiClient';
  */
 const STORAGE_KEYS = {
     CURRENT_DRIVER: 'tac_current_driver',
-    AUTH_TOKEN: 'tac_driver_token',
     ACCESS_TOKEN: 'accessToken',
     DRIVER_TOKEN: 'driverToken',
     DRIVERS_LIST: 'tac_registered_drivers',
@@ -303,170 +302,28 @@ export const driverService = {
         }
     },
 
-    /**
-     * Lưu trữ accessToken đồng bộ vào localStorage dưới nhiều khóa phổ biến
-     */
-    saveAuthToken(token) {
-        if (typeof window === 'undefined' || !token) return;
-        try {
-            localStorage.setItem(STORAGE_KEYS.AUTH_TOKEN, token);
-            localStorage.setItem('accessToken', token);
-            localStorage.setItem('driverToken', token);
-            localStorage.setItem('token', token);
-        } catch (e) {
-            console.warn('Cannot save token to localStorage:', e);
-        }
-    },
-
-    /**
-     * Xóa sạch token xác thực khi tài xế đăng xuất
-     */
-    clearAuthToken() {
-        if (typeof window === 'undefined') return;
-        try {
-            localStorage.removeItem(STORAGE_KEYS.AUTH_TOKEN);
-            localStorage.removeItem('accessToken');
-            localStorage.removeItem('driverToken');
-            localStorage.removeItem('token');
-        } catch (e) {
-            console.warn('Cannot clear token from localStorage:', e);
-        }
-    },
-
-    /**
-     * Lấy token JWT xác thực của tài xế (quét qua mọi khóa dự phòng)
-     */
     getAuthToken() {
-        if (typeof window === 'undefined') return null;
-        return (
-            localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN) ||
-            localStorage.getItem('accessToken') ||
-            localStorage.getItem('driverToken') ||
-            localStorage.getItem('token') ||
-            null
-        );
+        return apiClient.getAuthToken('driver');
     },
 
-    /**
-     * Tạo headers đầy đủ Authorization Bearer và accessToken
-     */
-    getAuthHeaders(customHeaders = {}) {
-        const token = this.getAuthToken();
-        const headers = {
-            'Accept': 'application/json',
-            ...customHeaders,
-        };
-        if (token) {
-            headers['Authorization'] = `Bearer ${token}`;
-            headers['accessToken'] = token;
-            headers['token'] = token;
-            headers['x-access-token'] = token;
-        }
-        return headers;
-    },
-
-    /**
-     * Đăng nhập tài xế qua Backend API (POST /api/v1/auth/driver/login - API 4.2)
-     */
     async login(phone, password) {
-        const cleanPhone = (phone || '').replace(/[^0-9]/g, '');
-        const baseUrl = (ENV.API_BASE_URL || 'http://localhost:8080/api/v1').replace(/\/+$/, '');
-        try {
-            const response = await fetch(`${baseUrl}/auth/driver/login`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-                body: JSON.stringify({
-                    phone: cleanPhone || (phone ? phone.trim() : ''),
-                    password: password || '123456',
-                }),
-            });
-            let responseData = null;
-            try {
-                responseData = await response.json();
-            }
-            catch { }
-
-            // Trích xuất driver data linh hoạt:
-            const d = responseData?.data?.driver || 
-                      responseData?.driver || 
-                      (responseData?.data && (responseData?.data?.id || responseData?.data?.phone || responseData?.data?.fullName) ? responseData?.data : null) ||
-                      (responseData && (responseData?.id || responseData?.phone) ? responseData : null);
-
-            const token = responseData?.data?.token || responseData?.token || responseData?.data?.accessToken || responseData?.accessToken;
-
-            const isSuccess = response.ok && (
-                (responseData?.code >= 200 && responseData?.code < 300) ||
-                responseData?.success === true ||
-                responseData?.status === 200 ||
-                Boolean(d)
-            );
-
-            if (isSuccess && (d || token)) {
-                const rawDriver = d || {};
-                const mappedDriver = {
-                    id: String(rawDriver.id || 'driver_default'),
-                    name: rawDriver.fullName || rawDriver.name || 'Tài xế',
-                    fullName: rawDriver.fullName || rawDriver.name || 'Tài xế',
-                    phone: rawDriver.phone || cleanPhone,
-                    avatar: rawDriver.avatar || rawDriver.avatarUrl || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=300&q=80',
-                    carModel: rawDriver.vehicleModel || 'VinFast Limo Green (VF e34)',
-                    vehicleModel: rawDriver.vehicleModel || 'VinFast Limo Green (VF e34)',
-                    plateNumber: rawDriver.licensePlate || '30K - 868.86',
-                    licensePlate: rawDriver.licensePlate || '30K - 868.86',
-                    rating: typeof rawDriver.rating === 'number' ? rawDriver.rating : 5.0,
-                    totalTrips: rawDriver.totalTrips || 0,
-                    token: token,
-                    tokenType: responseData?.data?.tokenType || responseData?.tokenType || 'Bearer',
-                    seatCount: rawDriver.seatCount || 5,
-                    experienceYears: rawDriver.experienceYears || 5,
-                    isActive: rawDriver.isActive !== false,
-                };
-                if (token) {
-                    localStorage.setItem(STORAGE_KEYS.AUTH_TOKEN, token);
-                }
-                localStorage.setItem(STORAGE_KEYS.CURRENT_DRIVER, JSON.stringify(mappedDriver));
-                localStorage.removeItem(STORAGE_KEYS.TRIPS_LIST);
-                return { success: true, driver: mappedDriver };
-            }
-            else {
-                const errorMsg = responseData?.message || responseData?.error || `Đăng nhập thất bại (HTTP ${response.status})`;
-                return { success: false, message: errorMsg };
-            }
-        }
-        catch (err) {
-            return {
-                success: false,
-                message: err?.message || 'Không thể kết nối đến máy chủ. Vui lòng thử lại sau.',
-            };
-        }
+        const profile = await apiClient.login('driver', { phone: phone.trim(), password });
+        const driver = {
+            ...profile,
+            id: String(profile.id),
+            name: profile.fullName,
+            avatar: profile.avatarUrl,
+            carModel: profile.vehicleModel,
+            plateNumber: profile.licensePlate,
+        };
+        localStorage.setItem(STORAGE_KEYS.CURRENT_DRIVER, JSON.stringify(driver));
+        localStorage.removeItem(STORAGE_KEYS.TRIPS_LIST);
+        return { success: true, driver };
     },
 
-    /**
-     * Helper gọi các API lịch trình tài xế có kiểm tra common lỗi 401/403
-     */
     async fetchDriverScheduleEndpoint(path) {
-        const url = `${ENV.API_BASE_URL}${path}`;
-        const res = await fetch(url, {
-            method: 'GET',
-            headers: this.getAuthHeaders(),
-        });
-
-        // Xử lý common: nếu 401 -> chuyển về màn login tài xế kèm thông báo; nếu 403 -> chuyển về trang 403
-        await apiClient.assertAuthorized(res, { authScope: 'driver', url });
-
-        const json = await res.json().catch(() => null);
-        if (!res.ok) {
-            throw new ApiException(
-                json?.message || `Lỗi máy chủ (HTTP ${res.status})`,
-                res.status,
-                json
-            );
-        }
-
-        if (json && Object.prototype.hasOwnProperty.call(json, 'data')) {
-            return json.data ?? null;
-        }
-        return json;
+        const response = await apiClient.get(path, undefined, { authScope: 'driver', requireAuth: true });
+        return response?.data ?? null;
     },
 
     /**
@@ -540,30 +397,11 @@ export const driverService = {
         );
     },
 
-    /**
-     * Cập nhật thông tin chuyến đi của tài xế
-     * PUT /api/v1/driver/my-schedule/trips/{code}
-     */
     async updateMyTrip(code, payload) {
-        if (!code) {
-            throw new ApiException('Mã chuyến không hợp lệ.', 400);
-        }
-        const url = `${ENV.API_BASE_URL}/driver/my-schedule/trips/${encodeURIComponent(code)}`;
-        const res = await fetch(url, {
-            method: 'PUT',
-            headers: this.getAuthHeaders(),
-            body: JSON.stringify(payload),
-        });
-        await apiClient.assertAuthorized(res, { authScope: 'driver', url });
-        const json = await res.json().catch(() => null);
-        if (!res.ok) {
-            throw new ApiException(
-                json?.message || `Không thể cập nhật chuyến đi (HTTP ${res.status})`,
-                res.status,
-                json
-            );
-        }
-        return json?.data ?? json;
+        if (!code) throw new ApiException('Mã chuyến không hợp lệ.', 400);
+        const response = await apiClient.patch(`/driver/my-schedule/trips/${encodeURIComponent(code)}`,
+            payload, { authScope: 'driver', requireAuth: true });
+        return response?.data ?? null;
     },
 
     /**
@@ -603,98 +441,23 @@ export const driverService = {
      * Đăng ký tài xế mới qua Backend API (POST /api/v1/auth/driver/register)
      */
     async register(data) {
-        const cleanPhone = data.phone.replace(/[^0-9]/g, '');
-        if (!cleanPhone || cleanPhone.length < 9) {
-            return { success: false, message: 'Số điện thoại không hợp lệ.' };
-        }
-        try {
-            const baseUrl = (ENV.API_BASE_URL || 'http://localhost:8080/api/v1').replace(/\/+$/, '');
-            const response = await fetch(`${baseUrl}/auth/driver/register`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    fullName: data.fullName.trim(),
-                    phone: cleanPhone,
-                    licensePlate: data.licensePlate.trim(),
-                    vehicleModel: data.vehicleModel?.trim() || 'VinFast Limo Green (VF e34)',
-                    vehicleColor: data.vehicleColor?.trim() || '🔴 Đỏ Crimson (Đỏ đô ánh kim)',
-                    password: data.password || 'MatKhauCuaToi123',
-                }),
-            });
-            let responseData = null;
-            try {
-                responseData = await response.json();
-            }
-            catch { }
-            const regToken = responseData?.accessToken || responseData?.token || responseData?.data?.accessToken || responseData?.data?.token;
-            if (response.ok && (responseData?.driver || responseData?.data?.driver)) {
-                const d = responseData.driver || responseData.data.driver;
-                const mappedDriver = {
-                    id: String(d.id),
-                    name: d.fullName || data.fullName.trim(),
-                    fullName: d.fullName || data.fullName.trim(),
-                    phone: d.phone || cleanPhone,
-                    avatar: d.avatarUrl || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=300&q=80',
-                    carModel: d.vehicleModel || data.vehicleModel.trim(),
-                    vehicleModel: d.vehicleModel || data.vehicleModel.trim(),
-                    plateNumber: d.licensePlate || data.licensePlate.trim(),
-                    licensePlate: d.licensePlate || data.licensePlate.trim(),
-                    rating: typeof d.rating === 'number' ? d.rating : 5.0,
-                    totalTrips: 1,
-                    token: regToken,
-                    accessToken: regToken,
-                    tokenType: responseData.token_type || responseData.tokenType || 'Bearer',
-                    seatCount: d.seatCount,
-                    isActive: d.isActive,
-                };
-                if (regToken) {
-                    this.saveAuthToken(regToken);
-                }
-                localStorage.setItem(STORAGE_KEYS.CURRENT_DRIVER, JSON.stringify(mappedDriver));
-                localStorage.removeItem(STORAGE_KEYS.TRIPS_LIST);
-                return { success: true, driver: mappedDriver };
-            }
-            else {
-                const errorMsg = responseData?.message || responseData?.error || `Đăng ký thất bại (HTTP ${response.status})`;
-                return { success: false, message: errorMsg };
-            }
-        }
-        catch (err) {
-            console.warn('Backend register error, fallback to local register:', err);
-            const drivers = this.getAllDrivers();
-            const exists = drivers.find((d) => d.phone.replace(/[^0-9]/g, '') === cleanPhone);
-            if (exists) {
-                return { success: false, message: 'Số điện thoại này đã được đăng ký tài xế.' };
-            }
-            const newDriver = {
-                id: 'driver_' + Date.now(),
-                name: data.fullName.trim() || 'Tài xế Trung Anh',
-                fullName: data.fullName.trim(),
-                phone: cleanPhone,
-                avatar: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=300&q=80',
-                carModel: data.vehicleModel.trim() || 'VinFast Limo Green (VF e34)',
-                vehicleModel: data.vehicleModel.trim(),
-                plateNumber: data.licensePlate.trim() || '30K - 888.99',
-                licensePlate: data.licensePlate.trim(),
-                rating: 5.0,
-                totalTrips: 1,
-            };
-            drivers.push(newDriver);
-            localStorage.setItem(STORAGE_KEYS.DRIVERS_LIST, JSON.stringify(drivers));
-            localStorage.setItem(STORAGE_KEYS.CURRENT_DRIVER, JSON.stringify(newDriver));
-            localStorage.removeItem(STORAGE_KEYS.TRIPS_LIST);
-            return { success: true, driver: newDriver };
-        }
+        const response = await apiClient.post('/auth/driver/register', {
+            fullName: data.fullName.trim(),
+            phone: data.phone.trim(),
+            licensePlate: data.licensePlate.trim(),
+            vehicleModel: data.vehicleModel?.trim(),
+            vehicleColor: data.vehicleColor?.trim(),
+            password: data.password,
+        }, { skipAuthHeaders: true, skipAuthRedirect: true });
+        const driver = response?.data?.driver;
+        if (!driver) throw new ApiException('Máy chủ chưa trả về hồ sơ tài xế đã đăng ký.');
+        return { success: true, driver, message: response.message };
     },
-    /**
-     * Đăng xuất tài xế
-     */
+
     logout() {
-        if (typeof window !== 'undefined') {
-            localStorage.removeItem(STORAGE_KEYS.CURRENT_DRIVER);
-            this.clearAuthToken();
-        }
+        return apiClient.logout('driver');
     },
+
     /**
      * Lấy toàn bộ tài xế đăng ký
      */

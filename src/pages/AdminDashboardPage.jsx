@@ -1,15 +1,47 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { adminService } from '../services/adminService';
+import { formatReviewedAt as formatDateTime } from '../services/review.service';
 import DriverReviewsModal from '../components/DriverReviewsModal';
 
-function formatVND(amount) {
-    if (typeof amount !== 'number') {
-        const parsed = Number(amount);
-        if (isNaN(parsed)) return '0 đ';
-        amount = parsed;
-    }
-    return new Intl.NumberFormat('vi-VN').format(amount) + ' đ';
+const currency = new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' });
+const formatVND = (value) => value != null && Number.isFinite(Number(value)) ? currency.format(Number(value)) : '—';
+const bannerStatuses = { ACTIVE: 'Hoạt động', INACTIVE: 'Tạm ngưng', SCHEDULED: 'Đã lên lịch' };
+const driverStatuses = { PENDING: 'Chờ duyệt', REJECTED: 'Đã từ chối' };
+const tripStatuses = { PENDING: 'Chờ xác nhận', CONFIRMED: 'Đã xác nhận', ARRIVING: 'Đang tới điểm đón',
+    IN_TRIP: 'Đang thực hiện', COMPLETED: 'Đã hoàn thành', CANCELLED: 'Đã hủy' };
+const localDateTime = (value) => value ? (value.length === 16 ? value + ':00' : value) : null;
+
+function updateRecord(setItems, record, sortByOrder = false) {
+    setItems((items) => {
+        const updated = items.some((item) => item.id === record.id)
+            ? items.map((item) => item.id === record.id ? record : item)
+            : [record, ...items];
+        return sortByOrder ? updated.sort((a, b) => a.displayOrder - b.displayOrder || a.id - b.id) : updated;
+    });
+}
+
+function AdminFields({ form, onChange, fields }) {
+    return (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {fields.map(({ name, label, type = 'text', ...inputProps }) => (
+                <label key={name} className={type === 'checkbox' ? 'flex items-center gap-2 text-slate-300' : 'block space-y-1 text-slate-300'}>
+                    {type !== 'checkbox' && <span className="block">{label}</span>}
+                    <input
+                        {...inputProps}
+                        type={type}
+                        {...(type === 'checkbox' ? { checked: Boolean(form[name]) } : { value: form[name] ?? '' })}
+                        onChange={(event) => {
+                            const { checked, value, valueAsNumber } = event.target;
+                            onChange({ ...form, [name]: type === 'checkbox' ? checked : type === 'number' && value !== '' ? valueAsNumber : value });
+                        }}
+                        className={type === 'checkbox' ? 'accent-red-600' : 'w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-white focus:border-red-500 focus:outline-none'}
+                    />
+                    {type === 'checkbox' && label}
+                </label>
+            ))}
+        </div>
+    );
 }
 
 export default function AdminDashboardPage() {
@@ -23,7 +55,10 @@ export default function AdminDashboardPage() {
     const [discounts, setDiscounts] = useState([]);
     const [banners, setBanners] = useState([]);
     const [isLoading, setIsLoading] = useState(false);
-    const [toastMessage, setToastMessage] = useState('');
+    const [toast, setToast] = useState(null);
+    const [loadError, setLoadError] = useState('');
+    const [isSaving, setIsSaving] = useState(false);
+    const saving = useRef(false);
 
     // State Modal Thêm / Sửa Tài Xế & Xem đánh giá
     const [isDriverModalOpen, setIsDriverModalOpen] = useState(false);
@@ -42,14 +77,14 @@ export default function AdminDashboardPage() {
         experienceYears: 5,
         avatarUrl: '',
         telegramChatId: '',
-        rating: 5.0,
+        password: '',
         isActive: true,
     });
 
     // State Modal Từ chối Tài xế
     const [isRejectModalOpen, setIsRejectModalOpen] = useState(false);
     const [rejectingDriverId, setRejectingDriverId] = useState(null);
-    const [rejectReason, setRejectReason] = useState('Thông tin giấy tờ xe chưa hợp lệ');
+    const [rejectReason, setRejectReason] = useState('');
 
     // State Modal Thêm / Sửa Gói Cước
     const [isPromoModalOpen, setIsPromoModalOpen] = useState(false);
@@ -83,7 +118,10 @@ export default function AdminDashboardPage() {
         discountType: 'FIXED_AMOUNT',
         discountValue: 50000,
         minTripPrice: 300000,
-        usageLimit: 100,
+        usageLimit: '',
+        maxDiscountAmount: '',
+        startAt: '',
+        endAt: '',
         isActive: true,
     });
 
@@ -104,44 +142,57 @@ export default function AdminDashboardPage() {
         displayOrder: 1,
         status: 'ACTIVE',
         isGraphicBanner: true,
-        startAt: '2026-11-01T00:00:00',
-        endAt: '2026-12-31T23:59:59',
+        startAt: '',
+        endAt: '',
     });
 
     // State Tra cứu đơn hàng
-    const [lookupPhone, setLookupPhone] = useState('0362882882');
+    const [lookupPhone, setLookupPhone] = useState('');
     const [lookupResults, setLookupResults] = useState([]);
     const [isLookingUp, setIsLookingUp] = useState(false);
 
     // Filter Tài xế
-    const [driverFilter, setDriverFilter] = useState('ALL'); // ALL | PENDING | APPROVED
+    const [driverFilter, setDriverFilter] = useState('ALL'); // ALL | ACTIVE | INACTIVE | PENDING | REJECTED
 
-    // Hiển thị toast thông báo
-    const showToast = (msg) => {
-        setToastMessage(msg);
-        setTimeout(() => setToastMessage(''), 3500);
+    const showToast = (message, error = false) => setToast({ message, error });
+    useEffect(() => {
+        if (!toast) return;
+        const timer = setTimeout(() => setToast(null), 5500);
+        return () => clearTimeout(timer);
+    }, [toast]);
+
+    const runMutation = async (operation) => {
+        if (saving.current) return;
+        saving.current = true;
+        setIsSaving(true);
+        try {
+            await operation();
+        } catch (error) {
+            showToast(error.message || 'Không thể hoàn tất thao tác.', true);
+        } finally {
+            saving.current = false;
+            setIsSaving(false);
+        }
     };
 
-    // Tải dữ liệu ban đầu
     const loadAllData = async () => {
         setIsLoading(true);
-        try {
-            const [dList, pList, dcList, bList] = await Promise.all([
-                adminService.getDrivers(),
-                adminService.getPromotionTrips(),
-                adminService.getDiscounts(),
-                adminService.getBanners(),
-            ]);
-            setDrivers(dList);
-            setPromotions(pList);
-            setDiscounts(dcList);
-            setBanners(bList);
-        } catch (e) {
-            if (e?.status === 401 || e?.status === 403) return;
-            console.error('Error loading admin data:', e);
-        } finally {
-            setIsLoading(false);
-        }
+        setLoadError('');
+        const lists = [
+            [adminService.getDrivers(), setDrivers, 'tài xế'],
+            [adminService.getPromotionTrips(), setPromotions, 'gói cước'],
+            [adminService.getDiscounts(), setDiscounts, 'voucher'],
+            [adminService.getBanners(), setBanners, 'banner'],
+        ];
+        const results = await Promise.allSettled(lists.map(([request]) => request));
+        const errors = [];
+        results.forEach((result, index) => {
+            const [, setItems, label] = lists[index];
+            if (result.status === 'fulfilled') setItems(result.value);
+            else errors.push(`${label} (${result.reason?.message || 'lỗi tải dữ liệu'})`);
+        });
+        if (errors.length) setLoadError(`Không tải được ${errors.join(', ')}.`);
+        setIsLoading(false);
     };
 
     useEffect(() => {
@@ -158,17 +209,28 @@ export default function AdminDashboardPage() {
         loadAllData();
     }, []);
 
-    const handleAdminLogout = () => {
-        adminService.logoutAdmin();
+    const handleAdminLogout = () => runMutation(async () => {
+        await adminService.logoutAdmin();
         navigate('/admin/login', {
+            replace: true,
             state: { message: 'Bạn đã đăng xuất khỏi trang Quản trị viên.' },
+        });
+    });
+
+    const deleteRecord = (id, label, request, setItems) => {
+        if (!window.confirm(`Bạn có chắc muốn xóa ${label}?`)) return;
+        return runMutation(async () => {
+            await request(id);
+            setItems((items) => items.filter((item) => item.id !== id));
+            showToast(`Đã xóa ${label}`);
         });
     };
 
     // ==========================================
     // HANDLERS TÀI XẾ
     // ==========================================
-    const handleOpenDriverModal = (driver = null) => {
+    const handleOpenDriverModal = (item = null) => runMutation(async () => {
+        const driver = item ? await adminService.getDriverById(item.id) : null;
         setDriverAvatarFile(null);
         if (driver) {
             setEditingDriver(driver);
@@ -177,14 +239,14 @@ export default function AdminDashboardPage() {
                 fullName: driver.fullName || '',
                 phone: driver.phone || '',
                 licensePlate: driver.licensePlate || '',
-                vehicleModel: driver.vehicleModel || 'VinFast Limo Green (VF e34)',
+                vehicleModel: driver.vehicleModel ?? '',
                 vehicleColor: driver.vehicleColor || '🔴 Đỏ Crimson (Đỏ đô ánh kim)',
-                seatCount: driver.seatCount || 5,
-                experienceYears: driver.experienceYears || 5,
+                seatCount: driver.seatCount ?? '',
+                experienceYears: driver.experienceYears ?? '',
                 avatarUrl: driver.avatarUrl || '',
                 telegramChatId: driver.telegramChatId || '',
-                rating: driver.rating || 5.0,
-                isActive: driver.isActive !== undefined ? driver.isActive : true,
+                password: '',
+                isActive: Boolean(driver.isActive),
             });
         } else {
             setEditingDriver(null);
@@ -199,12 +261,12 @@ export default function AdminDashboardPage() {
                 experienceYears: 5,
                 avatarUrl: '',
                 telegramChatId: '',
-                rating: 5.0,
+                password: '',
                 isActive: true,
             });
         }
         setIsDriverModalOpen(true);
-    };
+    });
 
     const handleDriverAvatarChange = (e) => {
         const file = e.target.files?.[0];
@@ -214,88 +276,59 @@ export default function AdminDashboardPage() {
         }
     };
 
-    const handleSaveDriver = async (e) => {
-        e.preventDefault();
-        setIsLoading(true);
-        try {
-            let finalAvatarUrl = driverForm.avatarUrl;
-            // Gọi API đẩy ảnh lên Cloudinary trước khi tạo hoặc cập nhật tài xế
+    const handleSaveDriver = (event) => {
+        event.preventDefault();
+        return runMutation(async () => {
+            let avatarUrl = driverForm.avatarUrl;
             if (driverAvatarFile) {
                 setIsUploadingDriverAvatar(true);
-                showToast('Đang tải ảnh đại diện lên Cloudinary...');
-                const uploadRes = await adminService.uploadImage(driverAvatarFile, 'drivers');
-                if (uploadRes?.url) {
-                    finalAvatarUrl = uploadRes.url;
-                }
-                setIsUploadingDriverAvatar(false);
-            }
-
-            const payload = {
-                ...driverForm,
-                avatarUrl: finalAvatarUrl,
-            };
-
-            if (editingDriver) {
-                const res = await adminService.updateDriver(editingDriver.id, payload);
-                if (res.success) {
-                    showToast(`Đã cập nhật tài xế ${payload.fullName}`);
-                } else {
-                    showToast(res.message || 'Lỗi cập nhật tài xế');
-                }
-            } else {
-                const res = await adminService.createDriver(payload);
-                if (res.success) {
-                    showToast(`Đã thêm mới tài xế ${payload.fullName}`);
-                } else {
-                    showToast(res.message || 'Lỗi tạo tài xế');
+                try {
+                    avatarUrl = (await adminService.uploadImage(driverAvatarFile, 'drivers')).url;
+                    setDriverForm((form) => ({ ...form, avatarUrl }));
+                    setDriverAvatarFile(null);
+                } finally {
+                    setIsUploadingDriverAvatar(false);
                 }
             }
+            const payload = { ...driverForm, avatarUrl, seatCount: driverForm.seatCount || null,
+                experienceYears: driverForm.experienceYears === '' ? null : Number(driverForm.experienceYears) };
+            const saved = editingDriver
+                ? await adminService.updateDriver(editingDriver.id, payload)
+                : await adminService.createDriver(payload);
+            updateRecord(setDrivers, saved);
             setIsDriverModalOpen(false);
-            const updated = await adminService.getDrivers();
-            setDrivers(updated);
-        } catch (err) {
-            showToast(err.message || 'Lỗi xử lý tài xế');
-        } finally {
-            setIsLoading(false);
-            setIsUploadingDriverAvatar(false);
-        }
+            showToast(`Đã lưu tài xế ${saved.fullName}`);
+        });
     };
 
-    const handleDeleteDriver = async (id, name) => {
-        if (window.confirm(`Bạn có chắc chắn muốn xóa tài xế "${name}"?`)) {
-            await adminService.deleteDriver(id);
-            showToast(`Đã xóa tài xế "${name}"`);
-            const updated = await adminService.getDrivers();
-            setDrivers(updated);
-        }
-    };
+    const handleDeleteDriver = (id, name) => deleteRecord(id, `tài xế "${name}"`, adminService.deleteDriver, setDrivers);
 
-    const handleToggleDriverStatus = async (id, name, currentActive) => {
-        const nextStatus = !currentActive;
-        const res = await adminService.toggleDriverActive(id, nextStatus);
-        if (res.success) {
-            showToast(nextStatus ? `Đã kích hoạt tài xế "${name}"` : `Đã tạm ngưng tài xế "${name}"`);
-            const updated = await adminService.getDrivers();
-            setDrivers(updated);
-        } else {
-            showToast(res.message || 'Lỗi cập nhật trạng thái');
-        }
-    };
+    const handleToggleDriverStatus = (id, name, currentActive) => runMutation(async () => {
+        const saved = await adminService.toggleDriverActive(id, !currentActive);
+        updateRecord(setDrivers, saved);
+        showToast(currentActive ? `Đã tạm ngưng ${name}` : `Đã kích hoạt ${name}`);
+    });
 
-    const handleApproveDriver = async (id, name) => {
-        await handleToggleDriverStatus(id, name, false);
-    };
+    const handleApproveDriver = (id) => runMutation(async () => {
+        const saved = await adminService.approveDriver(id);
+        updateRecord(setDrivers, saved);
+        showToast(`Đã duyệt tài xế ${saved.fullName}`);
+    });
 
     const handleOpenRejectModal = (id) => {
-        const driver = drivers.find((d) => d.id === id);
-        if (driver) {
-            handleToggleDriverStatus(id, driver.fullName, true);
-        }
+        setRejectingDriverId(id);
+        setRejectReason('');
+        setIsRejectModalOpen(true);
     };
 
-    const handleConfirmReject = async () => {
+    const handleConfirmReject = () => runMutation(async () => {
+        const reason = rejectReason.trim();
+        if (!reason) throw new Error('Vui lòng nhập lý do từ chối.');
+        const saved = await adminService.rejectDriver(rejectingDriverId, reason);
+        updateRecord(setDrivers, saved);
         setIsRejectModalOpen(false);
-    };
+        showToast(`Đã từ chối tài xế ${saved.fullName}`);
+    });
 
     // ==========================================
     // HANDLERS GÓI CƯỚC
@@ -306,18 +339,18 @@ export default function AdminDashboardPage() {
             setPromoForm({
                 title: item.title || '',
                 slug: item.slug || '',
-                badgeText: item.badgeText || 'HOT DEAL',
+                badgeText: item.badgeText ?? '',
                 description: item.description || '',
                 dropoffAddress: item.dropoffAddress || '',
-                travelTime: item.travelTime || 120,
-                price: item.price || 900000,
-                priceUnit: item.priceUnit || '/ Trọn gói 1 chiều',
-                extraKmPrice: item.extraKmPrice || 10000,
-                extraKmNote: item.extraKmNote || '10.000 đ/km cự ly phát sinh',
-                waitingFeeNote: item.waitingFeeNote || 'Miễn phí chờ 30 phút',
+                travelTime: item.travelTime ?? 0,
+                price: item.price ?? 0,
+                priceUnit: item.priceUnit ?? '',
+                extraKmPrice: item.extraKmPrice ?? 0,
+                extraKmNote: item.extraKmNote ?? '',
+                waitingFeeNote: item.waitingFeeNote ?? '',
                 featuresText: Array.isArray(item.features) ? item.features.join('\n') : '',
-                buttonText: item.buttonText || 'Đặt chuyến ngay',
-                displayOrder: item.displayOrder || 1,
+                buttonText: item.buttonText ?? '',
+                displayOrder: item.displayOrder ?? 0,
                 isFeatured: item.isFeatured !== undefined ? item.isFeatured : true,
                 isActive: item.isActive !== undefined ? item.isActive : true,
             });
@@ -345,33 +378,24 @@ export default function AdminDashboardPage() {
         setIsPromoModalOpen(true);
     };
 
-    const handleSavePromo = async (e) => {
-        e.preventDefault();
-        const payload = {
-            ...promoForm,
-            slug: promoForm.slug || promoForm.title.toLowerCase().replace(/[^a-z0-9]/g, '-'),
-            features: promoForm.featuresText.split('\n').map((s) => s.trim()).filter(Boolean),
-        };
-        if (editingPromo) {
-            await adminService.updatePromotionTrip(editingPromo.id, payload);
-            showToast(`Đã cập nhật gói "${payload.title}"`);
-        } else {
-            await adminService.createPromotionTrip(payload);
-            showToast(`Đã thêm gói cước mới "${payload.title}"`);
-        }
-        setIsPromoModalOpen(false);
-        const updated = await adminService.getPromotionTrips();
-        setPromotions(updated);
+    const handleSavePromo = (event) => {
+        event.preventDefault();
+        return runMutation(async () => {
+            const { featuresText, ...fields } = promoForm;
+            const payload = {
+                ...fields,
+                features: featuresText.split('\n').map((value) => value.trim()).filter(Boolean),
+            };
+            const saved = editingPromo
+                ? await adminService.updatePromotionTrip(editingPromo.id, payload)
+                : await adminService.createPromotionTrip(payload);
+            updateRecord(setPromotions, saved, true);
+            setIsPromoModalOpen(false);
+            showToast(`Đã lưu gói cước "${saved.title}"`);
+        });
     };
 
-    const handleDeletePromo = async (id, title) => {
-        if (window.confirm(`Bạn có chắc chắn muốn xóa gói cước "${title}"?`)) {
-            await adminService.deletePromotionTrip(id);
-            showToast(`Đã xóa gói cước "${title}"`);
-            const updated = await adminService.getPromotionTrips();
-            setPromotions(updated);
-        }
-    };
+    const handleDeletePromo = (id, title) => deleteRecord(id, `gói cước "${title}"`, adminService.deletePromotionTrip, setPromotions);
 
     // ==========================================
     // HANDLERS MÃ GIẢM GIÁ
@@ -384,9 +408,12 @@ export default function AdminDashboardPage() {
                 title: item.title || '',
                 description: item.description || '',
                 discountType: item.discountType || 'FIXED_AMOUNT',
-                discountValue: item.discountValue || 50000,
-                minTripPrice: item.minTripPrice || 300000,
-                usageLimit: item.usageLimit || 100,
+                discountValue: item.discountValue ?? 0,
+                minTripPrice: item.minTripPrice ?? 0,
+                usageLimit: item.usageLimit ?? '',
+                maxDiscountAmount: item.maxDiscountAmount ?? '',
+                startAt: item.startAt ?? '',
+                endAt: item.endAt ?? '',
                 isActive: item.isActive !== undefined ? item.isActive : true,
             });
         } else {
@@ -398,39 +425,40 @@ export default function AdminDashboardPage() {
                 discountType: 'FIXED_AMOUNT',
                 discountValue: 50000,
                 minTripPrice: 300000,
-                usageLimit: 100,
+                usageLimit: '',
+                maxDiscountAmount: '',
+                startAt: '',
+                endAt: '',
                 isActive: true,
             });
         }
         setIsDiscountModalOpen(true);
     };
 
-    const handleSaveDiscount = async (e) => {
-        e.preventDefault();
-        const payload = {
-            ...discountForm,
-            code: discountForm.code.toUpperCase().trim(),
-        };
-        if (editingDiscount) {
-            await adminService.updateDiscount(editingDiscount.id, payload);
-            showToast(`Đã cập nhật mã ${payload.code}`);
-        } else {
-            await adminService.createDiscount(payload);
-            showToast(`Đã tạo mã giảm giá mới ${payload.code}`);
-        }
-        setIsDiscountModalOpen(false);
-        const updated = await adminService.getDiscounts();
-        setDiscounts(updated);
+    const handleSaveDiscount = (event) => {
+        event.preventDefault();
+        return runMutation(async () => {
+            const payload = {
+                ...discountForm,
+                code: discountForm.code.toUpperCase().trim(),
+                usageLimit: discountForm.usageLimit === '' ? null : Number(discountForm.usageLimit),
+                maxDiscountAmount: discountForm.maxDiscountAmount === '' ? null : Number(discountForm.maxDiscountAmount),
+                startAt: localDateTime(discountForm.startAt),
+                endAt: localDateTime(discountForm.endAt),
+            };
+            if (payload.startAt && payload.endAt && payload.startAt > payload.endAt) {
+                throw new Error('Ngày hết hạn phải từ ngày bắt đầu trở đi.');
+            }
+            const saved = editingDiscount
+                ? await adminService.updateDiscount(editingDiscount.id, payload)
+                : await adminService.createDiscount(payload);
+            updateRecord(setDiscounts, saved);
+            setIsDiscountModalOpen(false);
+            showToast(`Đã lưu voucher ${saved.code}`);
+        });
     };
 
-    const handleDeleteDiscount = async (id, code) => {
-        if (window.confirm(`Bạn có chắc muốn xóa mã giảm giá "${code}"?`)) {
-            await adminService.deleteDiscount(id);
-            showToast(`Đã xóa voucher ${code}`);
-            const updated = await adminService.getDiscounts();
-            setDiscounts(updated);
-        }
-    };
+    const handleDeleteDiscount = (id, code) => deleteRecord(id, `voucher ${code}`, adminService.deleteDiscount, setDiscounts);
 
     // ==========================================
     // HANDLERS BANNERS
@@ -443,16 +471,16 @@ export default function AdminDashboardPage() {
             setBannerForm({
                 title: item.title || '',
                 tagline: item.tagline || '',
-                badge: item.badge || 'HOT DEAL',
+                badge: item.badge ?? '',
                 image: item.image || '',
                 alt: item.alt || '',
-                actionText: item.actionText || 'Đặt xe ngay',
-                actionUrl: item.actionUrl || '/#booking-trip-info',
-                displayOrder: item.displayOrder || 1,
+                actionText: item.actionText ?? '',
+                actionUrl: item.actionUrl ?? '',
+                displayOrder: item.displayOrder ?? 0,
                 status: item.status || 'ACTIVE',
                 isGraphicBanner: item.isGraphicBanner !== undefined ? item.isGraphicBanner : true,
-                startAt: item.startAt || '2026-11-01T00:00:00',
-                endAt: item.endAt || '2026-12-31T23:59:59',
+                startAt: item.startAt ?? '',
+                endAt: item.endAt ?? '',
             });
         } else {
             setEditingBanner(null);
@@ -461,15 +489,15 @@ export default function AdminDashboardPage() {
                 title: '',
                 tagline: '',
                 badge: 'HOT DEAL 900K',
-                image: 'https://res.cloudinary.com/dzueehiwb/image/upload/v1793693689/banner_truc_ninh_noi_bai_zwoaat.png',
-                alt: 'Banner xe VinFast',
+                image: '',
+                alt: '',
                 actionText: 'Đặt xe ngay',
                 actionUrl: '/#booking-trip-info',
                 displayOrder: banners.length + 1,
                 status: 'ACTIVE',
                 isGraphicBanner: true,
-                startAt: '2026-11-01T00:00:00',
-                endAt: '2026-12-31T23:59:59',
+                startAt: '',
+                endAt: '',
             });
         }
         setIsBannerModalOpen(true);
@@ -483,61 +511,35 @@ export default function AdminDashboardPage() {
         }
     };
 
-    const handleSaveBanner = async (e) => {
-        e.preventDefault();
-        setIsLoading(true);
-        try {
-            let finalImage = bannerForm.image;
-            // Gọi API tải ảnh lên Cloudinary trước khi tạo hoặc cập nhật banner
+    const handleSaveBanner = (event) => {
+        event.preventDefault();
+        return runMutation(async () => {
+            const startAt = localDateTime(bannerForm.startAt);
+            const endAt = localDateTime(bannerForm.endAt);
+            if (startAt && endAt && startAt > endAt) throw new Error('Ngày kết thúc phải từ ngày bắt đầu trở đi.');
+            let image = bannerForm.image.trim();
             if (bannerImageFile) {
                 setIsUploadingBannerImage(true);
-                showToast('Đang tải ảnh banner lên Cloudinary...');
-                const uploadRes = await adminService.uploadImage(bannerImageFile, 'banners');
-                if (uploadRes?.url) {
-                    finalImage = uploadRes.url;
-                }
-                setIsUploadingBannerImage(false);
-            }
-
-            const payload = {
-                ...bannerForm,
-                image: finalImage,
-            };
-
-            if (editingBanner) {
-                const res = await adminService.updateBanner(editingBanner.id, payload);
-                if (res.success) {
-                    showToast(`Đã cập nhật banner "${payload.title}"`);
-                } else {
-                    showToast(res.message || 'Lỗi cập nhật banner');
-                }
-            } else {
-                const res = await adminService.createBanner(payload);
-                if (res.success) {
-                    showToast(`Đã tạo banner mới "${payload.title}"`);
-                } else {
-                    showToast(res.message || 'Lỗi tạo banner');
+                try {
+                    image = (await adminService.uploadImage(bannerImageFile, 'banners')).url;
+                    setBannerForm((form) => ({ ...form, image }));
+                    setBannerImageFile(null);
+                } finally {
+                    setIsUploadingBannerImage(false);
                 }
             }
+            if (!image) throw new Error('Vui lòng chọn ảnh hoặc nhập đường dẫn ảnh banner.');
+            const payload = { ...bannerForm, image, startAt, endAt };
+            const saved = editingBanner
+                ? await adminService.updateBanner(editingBanner.id, payload)
+                : await adminService.createBanner(payload);
+            updateRecord(setBanners, saved, true);
             setIsBannerModalOpen(false);
-            const updated = await adminService.getBanners();
-            setBanners(updated);
-        } catch (err) {
-            showToast(err.message || 'Lỗi xử lý banner');
-        } finally {
-            setIsLoading(false);
-            setIsUploadingBannerImage(false);
-        }
+            showToast(`Đã lưu banner "${saved.title}"`);
+        });
     };
 
-    const handleDeleteBanner = async (id, title) => {
-        if (window.confirm(`Bạn có chắc muốn xóa banner "${title}"?`)) {
-            await adminService.deleteBanner(id);
-            showToast(`Đã xóa banner "${title}"`);
-            const updated = await adminService.getBanners();
-            setBanners(updated);
-        }
-    };
+    const handleDeleteBanner = (id, title) => deleteRecord(id, `banner "${title}"`, adminService.deleteBanner, setBanners);
 
     // ==========================================
     // HANDLERS TRA CỨU ĐƠN
@@ -545,12 +547,15 @@ export default function AdminDashboardPage() {
     const handleLookup = async (e) => {
         e.preventDefault();
         setIsLookingUp(true);
+        setLookupResults([]);
         try {
             const list = await adminService.lookupBookingsByPhone(lookupPhone);
             setLookupResults(list);
             if (list.length === 0) {
                 showToast(`Không tìm thấy đơn nào của SĐT ${lookupPhone}`);
             }
+        } catch (error) {
+            showToast(error.message || 'Không thể tra cứu chuyến xe.', true);
         } finally {
             setIsLookingUp(false);
         }
@@ -558,24 +563,22 @@ export default function AdminDashboardPage() {
 
     // Lọc danh sách tài xế theo tab filter
     const filteredDrivers = drivers.filter((d) => {
-        if (driverFilter === 'ACTIVE') return d.isActive === true;
-        if (driverFilter === 'INACTIVE') return d.isActive === false;
+        if (driverFilter === 'ACTIVE') return d.approvalStatus === 'APPROVED' && d.isActive;
+        if (driverFilter === 'INACTIVE') return d.approvalStatus === 'APPROVED' && !d.isActive;
+        if (driverFilter === 'PENDING' || driverFilter === 'REJECTED') return d.approvalStatus === driverFilter;
         return true;
     });
-    const pendingCount = drivers.filter((d) => !d.isActive || d.approvalStatus === 'PENDING').length;
+    const pendingCount = drivers.filter((d) => d.approvalStatus === 'PENDING').length;
 
     return (
         <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans selection:bg-red-500 selection:text-white">
             {/* TOAST THÔNG BÁO */}
-            {toastMessage && (
-                <div className="fixed top-5 right-5 z-50 px-4 py-3 rounded-xl bg-gradient-to-r from-red-600 to-rose-600 text-white font-bold text-sm shadow-2xl shadow-red-950 flex items-center gap-2 animate-in slide-in-from-top-4">
-                    <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-                    </svg>
-                    <span>{toastMessage}</span>
+            {toast && (
+                <div role={toast.error ? 'alert' : 'status'} className={`fixed top-5 right-5 z-[60] max-w-[calc(100vw-2.5rem)] px-4 py-3 rounded-xl text-white text-sm shadow-lg ${toast.error ? 'bg-red-800' : 'bg-emerald-800'}`}>
+                    {toast.message}
                 </div>
             )}
-
+            {/* TOAST THÔNG BÁO */}
             {/* HEADER ADMIN */}
             <header className="sticky top-0 z-40 bg-slate-900/90 backdrop-blur-md border-b border-slate-800 shadow-xl">
                 <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3.5 flex items-center justify-between gap-4">
@@ -615,6 +618,7 @@ export default function AdminDashboardPage() {
                         <button
                             type="button"
                             onClick={handleAdminLogout}
+                            disabled={isSaving}
                             className="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-bold transition-all shadow-md shadow-red-950/60 cursor-pointer"
                             title="Đăng xuất tài khoản Quản trị"
                         >
@@ -626,6 +630,13 @@ export default function AdminDashboardPage() {
 
             {/* MAIN CONTENT CONTAINER */}
             <div className="max-w-7xl mx-auto px-3 sm:px-6 py-5 flex-1 w-full space-y-6">
+                {isLoading && <p role="status" className="text-sm text-slate-300">Đang tải dữ liệu quản trị…</p>}
+                {loadError && (
+                    <div role="alert" className="rounded-xl border border-red-800 p-3 text-sm text-red-200">
+                        {loadError}{' '}
+                        <button type="button" onClick={loadAllData} disabled={isLoading} className="underline">Thử lại</button>
+                    </div>
+                )}
                 {/* 1. TOP STATS CARDS */}
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
                     <div
@@ -799,7 +810,7 @@ export default function AdminDashboardPage() {
                                 >
                                     <span>Đang hoạt động</span>
                                     <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-emerald-950 text-emerald-300 font-extrabold border border-emerald-700">
-                                        {drivers.filter((d) => d.isActive).length}
+                                        {drivers.filter((d) => d.approvalStatus === 'APPROVED' && d.isActive).length}
                                     </span>
                                 </button>
                                 <button
@@ -813,9 +824,16 @@ export default function AdminDashboardPage() {
                                 >
                                     <span>Tạm ngưng</span>
                                     <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-amber-950 text-amber-300 font-extrabold border border-amber-700">
-                                        {drivers.filter((d) => !d.isActive).length}
+                                        {drivers.filter((d) => d.approvalStatus === 'APPROVED' && !d.isActive).length}
                                     </span>
                                 </button>
+                                {['PENDING', 'REJECTED'].map((status) => (
+                                    <button key={status} type="button" aria-pressed={driverFilter === status}
+                                        onClick={() => setDriverFilter(status)}
+                                        className={`px-3 py-1.5 rounded-xl text-xs font-bold border ${driverFilter === status ? 'bg-red-700 border-red-600 text-white' : 'bg-slate-900 border-slate-800 text-slate-300'}`}>
+                                        {driverStatuses[status]}
+                                    </button>
+                                ))}
                             </div>
 
                             <button
@@ -826,12 +844,13 @@ export default function AdminDashboardPage() {
                                 <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M12 4v16m8-8H4" />
                                 </svg>
-                                <span>Thêm Tài Xế Mới (API 4.2)</span>
+                                <span>Thêm Tài Xế Mới</span>
                             </button>
                         </div>
 
                         {/* DANH SÁCH TÀI XẾ (RESPONSIVE CARDS & TABLE) */}
                         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                            {!isLoading && !loadError && filteredDrivers.length === 0 && <p className="col-span-full text-sm text-slate-400">Không có tài xế trong nhóm này.</p>}
                             {filteredDrivers.map((driver) => {
                                 return (
                                     <div
@@ -857,7 +876,11 @@ export default function AdminDashboardPage() {
                                                 </div>
                                             </div>
 
-                                            {driver.isActive ? (
+                                            {driverStatuses[driver.approvalStatus] ? (
+                                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-950 text-amber-300 shrink-0">
+                                                    {driverStatuses[driver.approvalStatus]}
+                                                </span>
+                                            ) : driver.isActive ? (
                                                 <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/50 shrink-0 flex items-center gap-1">
                                                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
                                                     <span>Hoạt động</span>
@@ -869,17 +892,18 @@ export default function AdminDashboardPage() {
                                             )}
                                         </div>
 
+                                        {driver.rejectionReason && <p className="mt-2 text-xs text-amber-300">Lý do: {driver.rejectionReason}</p>}
                                         <div className="my-3 py-2.5 border-y border-slate-800/80 grid grid-cols-2 gap-2 text-xs">
                                             <div>
                                                 <span className="text-slate-400 block text-[11px]">Dòng xe & Màu:</span>
                                                 <span className="font-semibold text-white truncate block">
-                                                    {driver.vehicleModel || 'VinFast Limo'} {driver.vehicleColor ? `• ${driver.vehicleColor}` : ''}
+                                                    {driver.vehicleModel || '—'} {driver.vehicleColor ? `• ${driver.vehicleColor}` : ''}
                                                 </span>
                                             </div>
                                             <div>
                                                 <span className="text-slate-400 block text-[11px]">Biển số:</span>
                                                 <span className="font-mono font-bold text-black bg-white px-1.5 py-0.2 rounded text-[11px] inline-block">
-                                                    {driver.licensePlate || '30K-999.88'}
+                                                    {driver.licensePlate || '—'}
                                                 </span>
                                             </div>
                                             <div>
@@ -890,7 +914,7 @@ export default function AdminDashboardPage() {
                                             </div>
                                             <div>
                                                 <span className="text-slate-400 block text-[11px]">Đánh giá:</span>
-                                                <span className="text-amber-400 font-bold">★ {driver.rating || 5.0}</span>
+                                                <span className="text-amber-400 font-bold">{driver.totalReviews > 0 && driver.rating != null ? `★ ${Number(driver.rating).toLocaleString('vi-VN')} (${driver.totalReviews})` : 'Chưa có đánh giá'}</span>
                                             </div>
                                         </div>
 
@@ -898,17 +922,22 @@ export default function AdminDashboardPage() {
                                         <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1">
                                             <div className="flex flex-wrap items-center justify-between gap-1.5 w-full">
                                                 <div className="flex items-center gap-1.5">
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => handleToggleDriverStatus(driver.id, driver.fullName, driver.isActive)}
-                                                        className={`py-1.5 px-2.5 rounded-lg text-xs font-bold transition-all shadow-md cursor-pointer ${
-                                                            driver.isActive
-                                                                ? 'bg-amber-950/80 hover:bg-amber-900 text-amber-300 border border-amber-800'
-                                                                : 'bg-emerald-950/80 hover:bg-emerald-900 text-emerald-300 border border-emerald-800'
-                                                        }`}
-                                                    >
-                                                        {driver.isActive ? 'Tạm ngưng' : 'Kích hoạt'}
-                                                    </button>
+                                                    {driver.approvalStatus === 'APPROVED' ? (
+                                                        <button type="button" disabled={isSaving}
+                                                            onClick={() => handleToggleDriverStatus(driver.id, driver.fullName, driver.isActive)}
+                                                            className="py-1.5 px-2.5 rounded-lg text-xs font-bold bg-slate-800 text-slate-200">
+                                                            {driver.isActive ? 'Tạm ngưng' : 'Kích hoạt'}
+                                                        </button>
+                                                    ) : (
+                                                        <>
+                                                            <button type="button" disabled={isSaving} onClick={() => handleApproveDriver(driver.id)}
+                                                                className="py-1.5 px-2.5 rounded-lg text-xs font-bold bg-emerald-950 text-emerald-300">Duyệt</button>
+                                                            {driver.approvalStatus === 'PENDING' && (
+                                                                <button type="button" disabled={isSaving} onClick={() => handleOpenRejectModal(driver.id)}
+                                                                    className="py-1.5 px-2.5 rounded-lg text-xs font-bold bg-rose-950 text-rose-300">Từ chối</button>
+                                                            )}
+                                                        </>
+                                                    )}
 
                                                     <button
                                                         type="button"
@@ -950,7 +979,7 @@ export default function AdminDashboardPage() {
                     <div className="space-y-4">
                         <div className="flex items-center justify-between">
                             <h2 className="text-base sm:text-lg font-extrabold text-white">
-                                Danh sách Gói cước Chuyến cố định (API 7.2)
+                                Danh sách Gói cước Chuyến cố định
                             </h2>
                             <button
                                 type="button"
@@ -960,11 +989,12 @@ export default function AdminDashboardPage() {
                                 <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M12 4v16m8-8H4" />
                                 </svg>
-                                <span>Thêm Gói Cước Mới (API 7.5)</span>
+                                <span>Thêm Gói Cước Mới</span>
                             </button>
                         </div>
 
                         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                            {!isLoading && !loadError && promotions.length === 0 && <p className="col-span-full text-sm text-slate-400">Chưa có gói cước.</p>}
                             {promotions.map((promo) => (
                                 <div
                                     key={promo.id}
@@ -999,14 +1029,14 @@ export default function AdminDashboardPage() {
                                             onClick={() => handleOpenPromoModal(promo)}
                                             className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition-all border border-slate-700 cursor-pointer"
                                         >
-                                            Sửa (PUT 7.6)
+                                            Sửa
                                         </button>
                                         <button
                                             type="button"
                                             onClick={() => handleDeletePromo(promo.id, promo.title)}
                                             className="px-3 py-1.5 rounded-lg bg-red-950/60 hover:bg-red-900 text-red-400 text-xs font-semibold transition-all border border-red-900/60 cursor-pointer"
                                         >
-                                            Xóa (DEL 7.7)
+                                            Xóa
                                         </button>
                                     </div>
                                 </div>
@@ -1020,7 +1050,7 @@ export default function AdminDashboardPage() {
                     <div className="space-y-4">
                         <div className="flex items-center justify-between">
                             <h2 className="text-base sm:text-lg font-extrabold text-white">
-                                Quản lý Mã Giảm Giá / Voucher (API 8.3)
+                                Quản lý Mã Giảm Giá / Voucher
                             </h2>
                             <button
                                 type="button"
@@ -1030,11 +1060,12 @@ export default function AdminDashboardPage() {
                                 <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M12 4v16m8-8H4" />
                                 </svg>
-                                <span>Thêm Voucher Mới (API 8.6)</span>
+                                <span>Thêm Voucher Mới</span>
                             </button>
                         </div>
 
                         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                            {!isLoading && !loadError && discounts.length === 0 && <p className="col-span-full text-sm text-slate-400">Chưa có voucher.</p>}
                             {discounts.map((voucher) => (
                                 <div
                                     key={voucher.id}
@@ -1054,8 +1085,12 @@ export default function AdminDashboardPage() {
                                         <p className="text-xs text-slate-400 mb-3">{voucher.description}</p>
 
                                         <div className="text-[11px] text-slate-400 space-y-1 mb-3">
+                                            <p>Trạng thái: {voucher.isActive ? 'Đang bật' : 'Tạm ngưng'}</p>
+                                            {voucher.discountType === 'PERCENTAGE' && voucher.maxDiscountAmount != null && <p>Giảm tối đa: {formatVND(voucher.maxDiscountAmount)}</p>}
+                                            {voucher.startAt && <p>Bắt đầu: {formatDateTime(voucher.startAt)}</p>}
+                                            {voucher.endAt && <p>Hết hạn: {formatDateTime(voucher.endAt)}</p>}
                                             <p>Đơn tối thiểu: <strong className="text-slate-200">{formatVND(voucher.minTripPrice || 0)}</strong></p>
-                                            <p>Lượt dùng: <strong className="text-slate-200">{voucher.usedCount || 0} / {voucher.usageLimit || '∞'}</strong></p>
+                                            <p>Lượt dùng: <strong className="text-slate-200">{voucher.usedCount ?? 0} / {voucher.usageLimit ?? 'Không giới hạn'}</strong></p>
                                         </div>
                                     </div>
 
@@ -1065,14 +1100,14 @@ export default function AdminDashboardPage() {
                                             onClick={() => handleOpenDiscountModal(voucher)}
                                             className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition-all border border-slate-700 cursor-pointer"
                                         >
-                                            Sửa (PUT 8.7)
+                                            Sửa
                                         </button>
                                         <button
                                             type="button"
                                             onClick={() => handleDeleteDiscount(voucher.id, voucher.code)}
                                             className="px-3 py-1.5 rounded-lg bg-red-950/60 hover:bg-red-900 text-red-400 text-xs font-semibold transition-all border border-red-900/60 cursor-pointer"
                                         >
-                                            Xóa (DEL 8.8)
+                                            Xóa
                                         </button>
                                     </div>
                                 </div>
@@ -1086,7 +1121,7 @@ export default function AdminDashboardPage() {
                     <div className="space-y-4">
                         <div className="flex items-center justify-between">
                             <h2 className="text-base sm:text-lg font-extrabold text-white">
-                                Quản lý Banner Quảng cáo (API 9.2)
+                                Quản lý Banner Quảng cáo
                             </h2>
                             <button
                                 type="button"
@@ -1096,11 +1131,12 @@ export default function AdminDashboardPage() {
                                 <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M12 4v16m8-8H4" />
                                 </svg>
-                                <span>Thêm Banner Mới (API 9.4)</span>
+                                <span>Thêm Banner Mới</span>
                             </button>
                         </div>
 
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            {!isLoading && !loadError && banners.length === 0 && <p className="col-span-full text-sm text-slate-400">Chưa có banner.</p>}
                             {banners.map((banner) => (
                                 <div
                                     key={banner.id}
@@ -1111,11 +1147,14 @@ export default function AdminDashboardPage() {
                                             <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-red-950 text-red-400 border border-red-800">
                                                 {banner.badge || 'PROMOTION'}
                                             </span>
-                                            <span className="text-xs text-slate-500">Thứ tự: {banner.displayOrder}</span>
+                                            <span className="text-xs text-slate-300">{bannerStatuses[banner.status] ?? banner.status} · Thứ tự {banner.displayOrder ?? '—'}</span>
                                         </div>
 
                                         <h3 className="text-base font-extrabold text-white mb-1">{banner.title}</h3>
                                         <p className="text-xs text-slate-400 mb-3">{banner.tagline}</p>
+                                        {(banner.startAt || banner.endAt) && <p className="text-xs text-slate-400 mb-3">
+                                            {formatDateTime(banner.startAt) || 'Không giới hạn bắt đầu'} – {formatDateTime(banner.endAt) || 'Không giới hạn kết thúc'}
+                                        </p>}
 
                                         {banner.image && (
                                             <div className="h-32 rounded-xl overflow-hidden mb-3 bg-slate-950 border border-slate-800">
@@ -1134,14 +1173,14 @@ export default function AdminDashboardPage() {
                                             onClick={() => handleOpenBannerModal(banner)}
                                             className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition-all border border-slate-700 cursor-pointer"
                                         >
-                                            Sửa (PUT 9.5)
+                                            Sửa
                                         </button>
                                         <button
                                             type="button"
                                             onClick={() => handleDeleteBanner(banner.id, banner.title)}
                                             className="px-3 py-1.5 rounded-lg bg-red-950/60 hover:bg-red-900 text-red-400 text-xs font-semibold transition-all border border-red-900/60 cursor-pointer"
                                         >
-                                            Xóa (DEL 9.6)
+                                            Xóa
                                         </button>
                                     </div>
                                 </div>
@@ -1155,7 +1194,7 @@ export default function AdminDashboardPage() {
                     <div className="space-y-4">
                         <div className="bg-slate-900/90 rounded-2xl border border-slate-800 p-4 sm:p-6 shadow-xl">
                             <h2 className="text-base sm:text-lg font-extrabold text-white mb-1">
-                                Tra cứu Lịch sử Chuyến xe theo Số điện thoại (API 1.4 & 1.5)
+                                Tra cứu Lịch sử Chuyến xe theo Số điện thoại
                             </h2>
                             <p className="text-xs text-slate-400 mb-4">
                                 Xem thông tin các đơn đặt xe, mã chuyến, lộ trình đón trả và giá cước
@@ -1164,6 +1203,7 @@ export default function AdminDashboardPage() {
                             <form onSubmit={handleLookup} className="flex gap-2 max-w-md">
                                 <input
                                     type="tel"
+                                    required
                                     value={lookupPhone}
                                     onChange={(e) => setLookupPhone(e.target.value)}
                                     placeholder="Nhập SĐT khách hàng..."
@@ -1192,10 +1232,10 @@ export default function AdminDashboardPage() {
                                         >
                                             <div className="flex items-center justify-between pb-2 border-b border-slate-800">
                                                 <span className="text-sm font-mono font-bold text-red-400">
-                                                    {trip.tripCode || `TAC-${trip.id}`}
+                                                    {trip.code || '—'}
                                                 </span>
                                                 <span className="text-xs text-slate-400 font-mono">
-                                                    {trip.pickupDate} lúc {trip.pickupTime}
+                                                    {formatDateTime(trip.pickupTime) || '—'}
                                                 </span>
                                             </div>
                                             <p className="text-xs text-slate-300">
@@ -1204,10 +1244,11 @@ export default function AdminDashboardPage() {
                                             <p className="text-xs text-slate-300">
                                                 <strong className="text-rose-400">Trả:</strong> {trip.dropoffAddress}
                                             </p>
+                                            <p className="text-xs text-slate-300">{tripStatuses[trip.status] ?? trip.status}</p>
                                             <div className="flex items-center justify-between pt-2 border-t border-slate-800 text-xs">
                                                 <span className="text-slate-400">Khách: {trip.customerName} ({trip.customerPhone})</span>
                                                 <span className="text-amber-400 font-bold font-mono text-sm">
-                                                    {formatVND(trip.estimatedPrice || trip.price || 350000)}
+                                                    {formatVND(trip.estimatedPrice)}
                                                 </span>
                                             </div>
                                         </div>
@@ -1227,7 +1268,7 @@ export default function AdminDashboardPage() {
                     <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-lg w-full p-6 shadow-2xl relative animate-in fade-in zoom-in-95">
                         <div className="flex items-center justify-between pb-3 border-b border-slate-800 mb-4">
                             <h3 className="text-base font-extrabold text-white">
-                                {editingDriver ? 'Cập Nhật Tài Xế (PUT 5.7)' : 'Tạo Mới Tài Xế (POST 5.6)'}
+                                {editingDriver ? 'Cập Nhật Tài Xế' : 'Tạo Mới Tài Xế'}
                             </h3>
                             <button
                                 type="button"
@@ -1279,16 +1320,11 @@ export default function AdminDashboardPage() {
                             <div className="grid grid-cols-2 gap-3">
                                 <div>
                                     <label className="block text-slate-400 mb-1 font-semibold">Dòng xe VinFast</label>
-                                    <select
+                                    <input type="text"
                                         value={driverForm.vehicleModel}
                                         onChange={(e) => setDriverForm({ ...driverForm, vehicleModel: e.target.value })}
                                         className="w-full px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs focus:outline-none focus:border-red-500"
-                                    >
-                                        <option value="VinFast Limo Green (VF e34)">VinFast Limo Green (VF e34)</option>
-                                        <option value="VinFast VF 8 Plus">VinFast VF 8 Plus</option>
-                                        <option value="VinFast VF 9">VinFast VF 9</option>
-                                        <option value="VinFast VF 5 Plus">VinFast VF 5 Plus</option>
-                                    </select>
+                                    />
                                 </div>
                                 <div>
                                     <label className="block text-slate-400 mb-1 font-semibold">Số năm kinh nghiệm</label>
@@ -1367,13 +1403,19 @@ export default function AdminDashboardPage() {
                                     type="checkbox"
                                     id="driverActive"
                                     checked={driverForm.isActive}
+                                    disabled={Boolean(editingDriver && editingDriver.approvalStatus !== 'APPROVED')}
                                     onChange={(e) => setDriverForm({ ...driverForm, isActive: e.target.checked })}
                                     className="w-4 h-4 rounded text-red-600 bg-slate-950 border-slate-800"
                                 />
                                 <label htmlFor="driverActive" className="text-slate-300 font-semibold cursor-pointer">
-                                    Kích hoạt hoạt động (isActive)
+                                    Kích hoạt tài xế
                                 </label>
                             </div>
+
+                            <AdminFields form={driverForm} onChange={setDriverForm} fields={[
+                                { name: 'seatCount', label: 'Số chỗ', type: 'number', min: 1, step: 1 },
+                                { name: 'password', label: editingDriver ? 'Mật khẩu mới (tùy chọn)' : 'Mật khẩu đăng nhập (tùy chọn)', type: 'password', minLength: 6, autoComplete: 'new-password' },
+                            ]} />
 
                             <div className="flex items-center justify-end gap-2 pt-4 border-t border-slate-800">
                                 <button
@@ -1385,9 +1427,10 @@ export default function AdminDashboardPage() {
                                 </button>
                                 <button
                                     type="submit"
+                                    disabled={isSaving}
                                     className="px-5 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white font-bold cursor-pointer shadow-lg shadow-red-950/60"
                                 >
-                                    Lưu Thay Đổi
+                                    {isUploadingDriverAvatar ? 'Đang tải ảnh…' : isSaving ? 'Đang lưu…' : 'Lưu tài xế'}
                                 </button>
                             </div>
                         </form>
@@ -1399,7 +1442,7 @@ export default function AdminDashboardPage() {
             {isRejectModalOpen && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md">
                     <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-sm w-full p-5 shadow-2xl space-y-3">
-                        <h3 className="text-sm font-bold text-white">Từ chối phê duyệt tài xế (API 5.4)</h3>
+                        <h3 className="text-sm font-bold text-white">Từ chối phê duyệt tài xế</h3>
                         <p className="text-xs text-slate-400">Nhập lý do từ chối để hệ thống gửi thông báo cho tài xế:</p>
                         <textarea
                             value={rejectReason}
@@ -1418,6 +1461,7 @@ export default function AdminDashboardPage() {
                             <button
                                 type="button"
                                 onClick={handleConfirmReject}
+                                disabled={isSaving}
                                 className="px-4 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold cursor-pointer"
                             >
                                 Xác nhận từ chối
@@ -1435,7 +1479,7 @@ export default function AdminDashboardPage() {
                     <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-lg w-full p-6 shadow-2xl relative animate-in fade-in zoom-in-95 max-h-[90vh] overflow-y-auto">
                         <div className="flex items-center justify-between pb-3 border-b border-slate-800 mb-4">
                             <h3 className="text-base font-extrabold text-white">
-                                {editingPromo ? 'Sửa Gói Cước Cố Định (PUT 7.6)' : 'Tạo Mới Gói Cước (POST 7.5)'}
+                                {editingPromo ? 'Sửa Gói Cước Cố Định' : 'Tạo Mới Gói Cước'}
                             </h3>
                             <button
                                 type="button"
@@ -1513,6 +1557,19 @@ export default function AdminDashboardPage() {
                                 />
                             </div>
 
+                            <AdminFields form={promoForm} onChange={setPromoForm} fields={[
+                                { name: 'slug', label: 'Đường dẫn gói cước' },
+                                { name: 'travelTime', label: 'Thời gian đi (phút)', type: 'number', min: 0, step: 1 },
+                                { name: 'priceUnit', label: 'Đơn vị giá' },
+                                { name: 'extraKmPrice', label: 'Phụ phí mỗi km (VNĐ)', type: 'number', min: 0, step: 1 },
+                                { name: 'extraKmNote', label: 'Ghi chú phí phát sinh' },
+                                { name: 'waitingFeeNote', label: 'Ghi chú phí chờ' },
+                                { name: 'buttonText', label: 'Nhãn nút đặt xe' },
+                                { name: 'displayOrder', label: 'Thứ tự hiển thị', type: 'number', min: 0, step: 1 },
+                                { name: 'isFeatured', label: 'Gói nổi bật', type: 'checkbox' },
+                                { name: 'isActive', label: 'Kích hoạt gói cước', type: 'checkbox' },
+                            ]} />
+
                             <div className="flex items-center justify-end gap-2 pt-4 border-t border-slate-800">
                                 <button
                                     type="button"
@@ -1523,6 +1580,7 @@ export default function AdminDashboardPage() {
                                 </button>
                                 <button
                                     type="submit"
+                                    disabled={isSaving}
                                     className="px-5 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white font-bold cursor-pointer shadow-lg shadow-red-950/60"
                                 >
                                     Lưu Gói Cước
@@ -1541,7 +1599,7 @@ export default function AdminDashboardPage() {
                     <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-md w-full p-6 shadow-2xl relative animate-in fade-in zoom-in-95">
                         <div className="flex items-center justify-between pb-3 border-b border-slate-800 mb-4">
                             <h3 className="text-base font-extrabold text-white">
-                                {editingDiscount ? 'Sửa Mã Giảm Giá (PUT 8.7)' : 'Tạo Mã Giảm Giá Mới (POST 8.6)'}
+                                {editingDiscount ? 'Sửa Mã Giảm Giá' : 'Tạo Mã Giảm Giá Mới'}
                             </h3>
                             <button
                                 type="button"
@@ -1625,6 +1683,16 @@ export default function AdminDashboardPage() {
                                 />
                             </div>
 
+                            <AdminFields form={discountForm} onChange={setDiscountForm} fields={[
+                                { name: 'usageLimit', label: 'Giới hạn lượt dùng', type: 'number', min: 0, step: 1, required: editingDiscount?.usageLimit != null, placeholder: 'Không giới hạn' },
+                                ...(discountForm.discountType === 'PERCENTAGE' ? [
+                                    { name: 'maxDiscountAmount', label: 'Giảm tối đa (VNĐ)', type: 'number', min: 0, step: 1, required: editingDiscount?.maxDiscountAmount != null },
+                                ] : []),
+                                { name: 'startAt', label: 'Bắt đầu', type: 'datetime-local', step: 1, required: Boolean(editingDiscount?.startAt) },
+                                { name: 'endAt', label: 'Hết hạn', type: 'datetime-local', step: 1, required: Boolean(editingDiscount?.endAt) },
+                                { name: 'isActive', label: 'Kích hoạt voucher', type: 'checkbox' },
+                            ]} />
+
                             <div className="flex items-center justify-end gap-2 pt-4 border-t border-slate-800">
                                 <button
                                     type="button"
@@ -1635,6 +1703,7 @@ export default function AdminDashboardPage() {
                                 </button>
                                 <button
                                     type="submit"
+                                    disabled={isSaving}
                                     className="px-5 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white font-bold cursor-pointer shadow-lg shadow-red-950/60"
                                 >
                                     Lưu Voucher
@@ -1653,7 +1722,7 @@ export default function AdminDashboardPage() {
                     <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-md w-full p-6 shadow-2xl relative animate-in fade-in zoom-in-95">
                         <div className="flex items-center justify-between pb-3 border-b border-slate-800 mb-4">
                             <h3 className="text-base font-extrabold text-white">
-                                {editingBanner ? 'Sửa Banner (PUT 9.5)' : 'Tạo Banner Mới (POST 9.4)'}
+                                {editingBanner ? 'Sửa Banner' : 'Tạo Banner Mới'}
                             </h3>
                             <button
                                 type="button"
@@ -1752,8 +1821,9 @@ export default function AdminDashboardPage() {
                                         onChange={(e) => setBannerForm({ ...bannerForm, status: e.target.value })}
                                         className="w-full px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs focus:outline-none focus:border-red-500"
                                     >
-                                        <option value="ACTIVE">ACTIVE (Hiển thị)</option>
-                                        <option value="INACTIVE">INACTIVE (Ẩn)</option>
+                                        <option value="ACTIVE">Hoạt động</option>
+                                        <option value="INACTIVE">Tạm ngưng</option>
+                                        <option value="SCHEDULED">Đã lên lịch</option>
                                     </select>
                                 </div>
                                 <div className="flex items-center gap-2 pt-4">
@@ -1765,10 +1835,18 @@ export default function AdminDashboardPage() {
                                         className="w-4 h-4 rounded text-red-600 bg-slate-950 border-slate-800"
                                     />
                                     <label htmlFor="isGraphicBanner" className="text-slate-300 font-semibold cursor-pointer text-xs">
-                                        Graphic Banner
+                                        Banner ảnh
                                     </label>
                                 </div>
                             </div>
+
+                            <AdminFields form={bannerForm} onChange={setBannerForm} fields={[
+                                { name: 'alt', label: 'Mô tả ảnh' },
+                                { name: 'actionText', label: 'Nhãn nút' },
+                                { name: 'actionUrl', label: 'Liên kết trên nút' },
+                                { name: 'startAt', label: 'Bắt đầu hiển thị', type: 'datetime-local', step: 1, required: Boolean(editingBanner?.startAt) },
+                                { name: 'endAt', label: 'Kết thúc hiển thị', type: 'datetime-local', step: 1, required: Boolean(editingBanner?.endAt) },
+                            ]} />
 
                             <div className="flex items-center justify-end gap-2 pt-4 border-t border-slate-800">
                                 <button
@@ -1780,9 +1858,10 @@ export default function AdminDashboardPage() {
                                 </button>
                                 <button
                                     type="submit"
+                                    disabled={isSaving}
                                     className="px-5 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white font-bold cursor-pointer shadow-lg shadow-red-950/60"
                                 >
-                                    Lưu Banner
+                                    {isUploadingBannerImage ? 'Đang tải ảnh…' : isSaving ? 'Đang lưu…' : 'Lưu banner'}
                                 </button>
                             </div>
                         </form>

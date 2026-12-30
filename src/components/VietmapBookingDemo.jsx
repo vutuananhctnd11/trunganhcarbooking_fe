@@ -293,6 +293,7 @@ export default function VietmapBookingDemo({
     // Form thông tin khách hàng & đặt xe
     const [customerName, setCustomerName] = useState('');
     const [customerPhone, setCustomerPhone] = useState('');
+    const cleanPhone = customerPhone.replace(/\s+/g, '');
     const [pickupDate, setPickupDate] = useState(() => {
         const d = new Date(Date.now() + 30 * 60 * 1000);
         return getLocalDateString(d);
@@ -555,68 +556,75 @@ export default function VietmapBookingDemo({
     };
     // Mã giảm giá
     const [couponCode, setCouponCode] = useState('');
-    const [appliedCoupon, setAppliedCoupon] = useState(null);
-    const [couponMessage, setCouponMessage] = useState(null);
+    const [couponResult, setCouponResult] = useState(null);
     const [isValidatingCoupon, setIsValidatingCoupon] = useState(false);
+    const cleanCode = couponCode.trim().toUpperCase();
+    const currentBasePrice = routeResult?.estimatedPrice || 0;
+    const currentCouponResult = couponResult?.code === cleanCode
+        && couponResult.customerPhone === cleanPhone
+        && couponResult.tripPrice === currentBasePrice
+        ? couponResult
+        : null;
+    const appliedCoupon = currentCouponResult?.coupon;
+    const couponMessage = currentCouponResult?.message;
 
-    // Call API kiểm tra mã giảm giá: POST http://localhost:8080/api/v1/discounts/validate
     const handleApplyCoupon = async () => {
-        setCouponMessage(null);
-        const cleanCode = couponCode.trim().toUpperCase();
+        const showResult = (message, coupon = null) => setCouponResult({
+            code: cleanCode,
+            customerPhone: cleanPhone,
+            tripPrice: currentBasePrice,
+            coupon,
+            message,
+        });
+
         if (!cleanCode) {
-            setCouponMessage({ type: 'error', text: 'Vui lòng nhập mã ưu đãi' });
+            showResult({ type: 'error', text: 'Vui lòng nhập mã ưu đãi' });
             return;
         }
-        const currentBasePrice = routeResult?.estimatedPrice || 0;
         if (currentBasePrice <= 0) {
-            setCouponMessage({ type: 'error', text: 'Vui lòng tính giá cước chuyến đi trước khi áp dụng mã' });
+            showResult({ type: 'error', text: 'Vui lòng tính giá cước chuyến đi trước khi áp dụng mã' });
             return;
         }
 
+        setCouponResult(null);
         setIsValidatingCoupon(true);
         try {
-            const res = await discountService.validateDiscount(cleanCode, currentBasePrice);
-            // Response dạng { status: 200, success: true, message: '...', data: { valid: true, message: '...', originalPrice: 250000, discountAmount: 50000, finalPrice: 200000 } }
+            const res = await discountService.validateDiscount(cleanCode, currentBasePrice, cleanPhone);
             const payload = res?.data || res;
-            const isValid = payload?.valid === true || res?.success === true;
 
-            if (isValid) {
+            if (payload?.valid === true) {
                 const discountAmount = Number(payload?.discountAmount) || 0;
                 const finalPrice = payload?.finalPrice !== undefined
                     ? Number(payload.finalPrice)
                     : Math.max(0, currentBasePrice - discountAmount);
                 const successMsg = payload?.message || res?.message || 'Áp dụng mã giảm giá thành công!';
 
-                setAppliedCoupon({
+                showResult({
+                    type: 'success',
+                    text: `${successMsg} (-${discountAmount.toLocaleString('vi-VN')} đ)`,
+                }, {
                     code: cleanCode,
                     discountAmount,
                     finalPrice,
                     originalPrice: payload?.originalPrice || currentBasePrice,
                     label: `Giảm ${discountAmount.toLocaleString('vi-VN')} đ`,
                 });
-                setCouponMessage({
-                    type: 'success',
-                    text: `${successMsg} (-${discountAmount.toLocaleString('vi-VN')} đ)`,
-                });
             } else {
                 const failMsg = payload?.message || res?.message || 'Mã giảm giá không hợp lệ hoặc đã hết hạn';
-                setAppliedCoupon(null);
-                setCouponMessage({ type: 'error', text: failMsg });
+                showResult({ type: 'error', text: failMsg });
             }
         } catch (err) {
             console.warn('Lỗi gọi API kiểm tra mã giảm giá:', err);
             const errorMsg = err?.data?.message || err?.message || 'Mã giảm giá không tồn tại hoặc đã hết hạn';
-            setAppliedCoupon(null);
-            setCouponMessage({ type: 'error', text: errorMsg });
+            showResult({ type: 'error', text: errorMsg });
         } finally {
             setIsValidatingCoupon(false);
         }
     };
 
     const handleRemoveCoupon = () => {
-        setAppliedCoupon(null);
+        setCouponResult(null);
         setCouponCode('');
-        setCouponMessage(null);
     };
     const [luggageOption, setLuggageOption] = useState('Không có vali');
     const [customNote, setCustomNote] = useState('');
@@ -1200,7 +1208,6 @@ export default function VietmapBookingDemo({
 
         const origin = pickupPointRef.current || pickupPoint;
         const dest = dropoffPointRef.current || dropoffPoint;
-        const cleanPhone = customerPhone.replace(/\s+/g, '');
 
         let pickupCoordsStr = null;
         if (origin?.lat && origin?.lng) {
@@ -1242,7 +1249,7 @@ export default function VietmapBookingDemo({
             isRoundTrip: Boolean(isRoundTrip),
             isFixedTrip: Boolean(isFixedTrip),
             promotionTripId: promoId,
-            discountCode: appliedCoupon ? appliedCoupon.code : (couponCode.trim() ? couponCode.trim().toUpperCase() : null),
+            discountCode: cleanCode || null,
             luggageOption: luggageOption || '2 vali to',
             travelTime: calculatedTravelTime,
             bufferMinutes: 15,
@@ -1260,15 +1267,17 @@ export default function VietmapBookingDemo({
                 responseData = await response.json();
             }
             catch { }
-            if (response.ok) {
+            if (response.ok && responseData?.success !== false) {
                 const tripData = responseData?.data || responseData || {};
                 const tripCode = tripData.tripCode ||
                     tripData.code ||
                     tripData.id ||
                     responseData?.tripCode ||
                     responseData?.code ||
-                    responseData?.id ||
-                    `TAC-${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
+                    responseData?.id;
+                if (!tripCode) {
+                    throw new Error('Máy chủ chưa trả về mã chuyến. Vui lòng kiểm tra lại lịch sử đặt xe.');
+                }
                 const messengerLink = tripData.messengerLink || '';
                 const messengerLinked = Boolean(tripData.messengerLinked || tripData.hasMessengerLinked);
 
@@ -1280,6 +1289,7 @@ export default function VietmapBookingDemo({
                     `trip_${tripCode}`,
                     JSON.stringify({
                         ...payload,
+                        estimatedPrice: tripData.estimatedPrice ?? payload.estimatedPrice,
                         code: tripCode,
                         messengerLink,
                         messengerLinked,
@@ -1294,7 +1304,7 @@ export default function VietmapBookingDemo({
                         dropoffAddress: payload.dropoffAddress,
                         pickupDate: payload.pickupTime ? payload.pickupTime.split('T')[0] : pickupDate,
                         pickupTime: payload.pickupTime ? (payload.pickupTime.includes('T') ? payload.pickupTime.split('T')[1].slice(0, 5) : payload.pickupTime) : pickupTimeStr,
-                        estimatedPrice: payload.estimatedPrice,
+                        estimatedPrice: tripData.estimatedPrice ?? payload.estimatedPrice,
                         status: 'PENDING',
                         driverName: selectedDriver?.name || 'Tài xế Trung Anh',
                         driverPhone: selectedDriver?.phone || '0362.882.882',
@@ -1329,17 +1339,10 @@ export default function VietmapBookingDemo({
             }
         }
         catch (err) {
-            console.warn('Lỗi gọi backend 8080, tạo demo code:', err);
-            const demoCode = `TAC-${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
-            sessionStorage.setItem(`trip_${demoCode}`, JSON.stringify({ ...payload, code: demoCode }));
+            console.warn('Lỗi khi đặt chuyến:', err);
             setBookingMessage({
-                type: 'success',
-                text: `Đặt chuyến thành công! Mã chuyến: ${demoCode}.`,
-            });
-            setBookingSuccessData({
-                tripCode: demoCode,
-                messengerLink: '',
-                messengerLinked: false,
+                type: 'error',
+                text: err?.message || 'Không thể đặt chuyến. Vui lòng thử lại.',
             });
         }
         finally {
@@ -1357,7 +1360,6 @@ export default function VietmapBookingDemo({
             if (el) el.focus();
             return;
         }
-        const cleanPhone = customerPhone.replace(/\s+/g, '');
         if (!cleanPhone) {
             setBookingMessage({ type: 'error', text: 'Vui lòng nhập số điện thoại liên hệ' });
             const el = document.getElementById('bookingCustomerPhone');

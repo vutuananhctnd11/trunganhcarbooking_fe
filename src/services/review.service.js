@@ -27,12 +27,6 @@ export function formatReviewedAt(reviewedAt) {
 }
 
 export class ReviewService {
-    buildBearerHeader(includeAuth = false, authScope = 'admin') {
-        if (!includeAuth) return {};
-        const token = apiClient.getAuthToken(authScope);
-        return token ? { Authorization: `Bearer ${token}` } : {};
-    }
-
     /**
      * 11.1 Đánh giá chuyến đi (Công khai, không cần Bearer token)
      * GET /api/v1/trips/{code}/review
@@ -77,17 +71,16 @@ export class ReviewService {
 
         const safePage = Math.max(0, parseInt(page, 10) || 0);
         const safeSize = Math.min(50, Math.max(1, parseInt(size, 10) || 10));
-        const headers = this.buildBearerHeader(includeAuth, authScope);
 
         try {
             const res = await apiClient.get(
                 `/drivers/${encodeURIComponent(driverId)}/reviews`,
                 { page: safePage, size: safeSize },
                 {
-                    skipAuthHeaders: true,
+                    skipAuthHeaders: !includeAuth,
                     skipAuthRedirect: !includeAuth,
+                    requireAuth: includeAuth,
                     authScope,
-                    headers,
                 }
             );
             const data = res?.data || res || {};
@@ -129,7 +122,6 @@ export class ReviewService {
             params.driverId = driverId;
         }
 
-        const headers = this.buildBearerHeader(includeAuth, authScope);
 
         try {
             const res = await apiClient.get('/reviews/featured', params, {

@@ -9,329 +9,227 @@ export class ApiException extends Error {
     }
 }
 
-const AUTH_ENDPOINTS = [
-    '/auth/driver/login',
-    '/auth/driver/register',
-    '/auth/driver/demo',
-    '/auth/admin/login',
-    '/auth/admin/demo',
-];
+const PUBLIC_REQUEST = { skipAuthHeaders: true, skipAuthRedirect: true };
 
 export class ApiClient {
     constructor(baseUrl = ENV.API_BASE_URL) {
         this.baseUrl = baseUrl.replace(/\/+$/, '');
-        this.lastAuthDispatchAt = 0;
+        this.refreshes = new Map();
+        this.logouts = new Map();
+        this.sessionVersions = { admin: 0, driver: 0 };
     }
 
-    getAuthToken(scope = 'auto') {
-        if (typeof window === 'undefined')
-            return null;
-        const resolvedScope = this.resolveAuthScope('', scope);
-        if (resolvedScope === 'admin') {
-            return (
-                localStorage.getItem('tac_admin_token') ||
-                localStorage.getItem('tac_driver_token') ||
-                localStorage.getItem('accessToken') ||
-                localStorage.getItem('driverToken') ||
-                localStorage.getItem('token') ||
-                null
-            );
-        }
-        return (
-            localStorage.getItem('tac_driver_token') ||
-            localStorage.getItem('accessToken') ||
-            localStorage.getItem('driverToken') ||
-            localStorage.getItem('token') ||
-            null
-        );
-    }
-
-    clearAuthTokens(scope = 'auto') {
-        if (typeof window === 'undefined')
-            return;
+    getSession(scope) {
         try {
-            if (scope === 'admin') {
-                localStorage.removeItem('tac_admin_token');
-                // Nếu admin đang dùng chung token với fallback key, không xóa tac_current_driver nếu là driver khác,
-                // nhưng nếu không có tac_admin_token thì xóa các key fallback để tránh gửi token hỏng gây loop 401.
-                localStorage.removeItem('accessToken');
-                localStorage.removeItem('token');
-            } else {
-                localStorage.removeItem('tac_driver_token');
-                localStorage.removeItem('tac_current_driver');
-                localStorage.removeItem('accessToken');
-                localStorage.removeItem('driverToken');
-                localStorage.removeItem('token');
-            }
-        } catch (err) {
-            console.warn('Cannot clear auth tokens:', err);
+            return JSON.parse(localStorage.getItem(`tac_${scope}_session`) || 'null');
+        } catch {
+            return null;
         }
     }
 
-    resolveAuthScope(url = '', explicitScope = 'auto') {
-        if (explicitScope && explicitScope !== 'auto') {
-            return explicitScope;
-        }
-        if (url && url.includes('/admin')) {
-            return 'admin';
-        }
-        if (typeof window !== 'undefined' && window.location.pathname.startsWith('/admin')) {
-            return 'admin';
-        }
-        return 'driver';
+    getAuthToken(scope) {
+        return this.getSession(scope)?.token ?? null;
     }
 
-    isAuthEndpoint(url = '') {
-        return AUTH_ENDPOINTS.some((ep) => url.includes(ep));
+    saveSession(scope, data) {
+        if (!data?.token || !data?.refreshToken) {
+            throw new ApiException('Máy chủ chưa trả về đầy đủ thông tin phiên đăng nhập.');
+        }
+        localStorage.setItem(`tac_${scope}_session`, JSON.stringify({
+            token: data.token,
+            refreshToken: data.refreshToken,
+        }));
     }
 
-    /**
-     * Xử lý chung (Common handler) cho các lỗi xác thực HTTP 401 & 403
-     */
-    handleAuthErrorStatus(status, data = null, options = {}) {
-        const url = options.url || '';
-        if (options.skipAuthRedirect || this.isAuthEndpoint(url)) {
-            return;
-        }
-
-        if (status !== 401 && status !== 403) {
-            return;
-        }
-
-        const scope = this.resolveAuthScope(url, options.authScope);
-        const currentPath = typeof window !== 'undefined' ? window.location.pathname : '/';
-        const backendMsg = data && typeof data === 'object' ? (data.message || data.error) : '';
-
-        if (status === 401) {
-            this.clearAuthTokens(scope);
-            const message =
-                backendMsg ||
-                (scope === 'admin'
-                    ? 'Phiên đăng nhập Quản trị viên đã hết hạn hoặc bạn chưa đăng nhập. Vui lòng đăng nhập lại.'
-                    : 'Phiên đăng nhập tài xế đã hết hạn hoặc bạn chưa đăng nhập. Vui lòng đăng nhập để tiếp tục.');
-
-            if (typeof window !== 'undefined') {
-                const now = Date.now();
-                // Tránh dispatch trùng lặp liên tiếp khi nhiều API chạy song song (Promise.all)
-                if (now - this.lastAuthDispatchAt > 500) {
-                    this.lastAuthDispatchAt = now;
-                    window.dispatchEvent(
-                        new CustomEvent('api:unauthorized', {
-                            detail: {
-                                status: 401,
-                                message,
-                                scope,
-                                from: currentPath,
-                            },
-                        })
-                    );
-                }
-            }
-            return message;
-        }
-
-        if (status === 403) {
-            const message =
-                backendMsg ||
-                'Bạn không có quyền thực hiện thao tác hoặc truy cập chức năng này (403 Forbidden).';
-
-            if (typeof window !== 'undefined') {
-                const now = Date.now();
-                if (now - this.lastAuthDispatchAt > 500) {
-                    this.lastAuthDispatchAt = now;
-                    window.dispatchEvent(
-                        new CustomEvent('api:forbidden', {
-                            detail: {
-                                status: 403,
-                                message,
-                                scope,
-                                from: currentPath,
-                            },
-                        })
-                    );
-                }
-            }
-            return message;
+    clearSession(scope) {
+        this.sessionVersions[scope] += 1;
+        localStorage.removeItem(`tac_${scope}_session`);
+        localStorage.removeItem(`tac_${scope}_token`);
+        if (scope === 'driver') {
+            localStorage.removeItem('tac_current_driver');
+            localStorage.removeItem('tac_driver_trips_data');
         }
     }
 
-    buildHeaders(customHeaders, scope = 'auto', skipAuthHeaders = false, hasJsonBody = false) {
-        const baseHeaders = {
-            Accept: 'application/json',
-            ...(hasJsonBody || !skipAuthHeaders ? { 'Content-Type': 'application/json' } : {}),
-            ...customHeaders,
-        };
-        const headers = new Headers(baseHeaders);
-        if (skipAuthHeaders) {
-            return headers;
+    async login(scope, credentials, action = 'login') {
+        const response = await this.post(`/auth/${scope}/${action}`, credentials, PUBLIC_REQUEST);
+        const data = response?.data;
+        if (data?.driver?.role !== `ROLE_${scope.toUpperCase()}`) {
+            throw new ApiException('Thông tin tài khoản trả về không đúng vai trò.');
         }
-        const token = this.getAuthToken(scope);
-        if (token) {
-            if (!headers.has('Authorization')) {
-                headers.set('Authorization', `Bearer ${token}`);
-            }
-            if (!headers.has('accessToken')) {
-                headers.set('accessToken', token);
-            }
-            if (!headers.has('token')) {
-                headers.set('token', token);
-            }
-        }
-        return headers;
+        this.saveSession(scope, data);
+        this.sessionVersions[scope] += 1;
+        return data.driver;
+    }
+
+    refresh(scope, version) {
+        const pending = this.refreshes.get(scope);
+        if (pending?.version === version) return pending.promise;
+
+        const refreshToken = this.getSession(scope)?.refreshToken;
+        if (!refreshToken) return Promise.resolve(null);
+        const promise = this.post('/auth/refresh', { refreshToken }, PUBLIC_REQUEST)
+            .then((response) => {
+                if (this.sessionVersions[scope] !== version) return null;
+                const latest = this.getSession(scope);
+                if (latest?.refreshToken !== refreshToken) return latest?.token ?? null;
+                this.saveSession(scope, response?.data);
+                return response.data.token;
+            })
+            .catch((error) => {
+                if (error.status !== 401) throw error;
+                const latest = this.getSession(scope);
+                return latest?.refreshToken !== refreshToken ? latest?.token ?? null : null;
+            })
+            .finally(() => {
+                if (this.refreshes.get(scope)?.promise === promise) this.refreshes.delete(scope);
+            });
+        this.refreshes.set(scope, { version, promise });
+        return promise;
+    }
+
+    logout(scope) {
+        if (this.logouts.has(scope)) return this.logouts.get(scope);
+        const version = this.sessionVersions[scope];
+        const pending = this.refreshes.get(scope)?.promise;
+        const logout = (async () => {
+            await pending?.catch(() => {});
+            if (this.sessionVersions[scope] !== version) return;
+            const refreshToken = this.getSession(scope)?.refreshToken;
+            if (refreshToken) await this.post('/auth/logout', { refreshToken }, PUBLIC_REQUEST);
+            if (this.sessionVersions[scope] === version) this.clearSession(scope);
+        })().finally(() => this.logouts.delete(scope));
+        this.logouts.set(scope, logout);
+        return logout;
     }
 
     buildUrl(endpoint, params) {
-        const cleanEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
-        const rawPath = `${this.baseUrl}${cleanEndpoint}`;
-        const url = /^https?:\/\//i.test(rawPath)
-            ? new URL(rawPath)
-            : new URL(rawPath, typeof window !== 'undefined' ? window.location.origin : 'http://localhost');
-        if (params) {
-            Object.entries(params).forEach(([key, value]) => {
-                if (value !== undefined && value !== null && value !== '') {
-                    url.searchParams.append(key, String(value));
-                }
-            });
+        const url = new URL(`${this.baseUrl}/${endpoint.replace(/^\/+/, '')}`,
+            typeof window === 'undefined' ? 'http://localhost' : window.location.origin);
+        for (const [key, value] of Object.entries(params || {})) {
+            if (value !== undefined && value !== null && value !== '') {
+                url.searchParams.set(key, String(value));
+            }
         }
         return url.toString();
     }
 
-    /**
-     * Hàm parse response & xử lý chung 401/403 cho cả fetch bên ngoài (driverService, adminService)
-     */
-    async parseResponseData(response) {
-        let data = null;
-        const contentType = response.headers.get('content-type');
-        if (contentType && contentType.includes('application/json')) {
-            try {
-                data = await response.json();
+    isExpired(token) {
+        try {
+            const encoded = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+            const { exp } = JSON.parse(atob(encoded));
+            return typeof exp === 'number' && exp * 1000 <= Date.now();
+        } catch {
+            return false;
+        }
+    }
+
+    notifyAuthError(status, scope, message) {
+        if (status === 401) this.clearSession(scope);
+        if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent(status === 401 ? 'api:unauthorized' : 'api:forbidden', {
+                detail: { status, scope, message, from: window.location.pathname },
+            }));
+        }
+    }
+
+    async request(endpoint, params, options = {}) {
+        const {
+            authScope = typeof window !== 'undefined' && window.location.pathname.startsWith('/admin') ? 'admin' : 'driver',
+            skipAuthHeaders = false,
+            skipAuthRedirect = false,
+            requireAuth = false,
+            headers: customHeaders,
+            ...fetchOptions
+        } = options;
+        const url = this.buildUrl(endpoint, params);
+        const version = this.sessionVersions[authScope];
+        const send = (token) => {
+            const headers = new Headers(customHeaders);
+            if (!headers.has('Accept')) headers.set('Accept', 'application/json');
+            if (token) headers.set('Authorization', `Bearer ${token}`);
+            return fetch(url, { ...fetchOptions, headers });
+        };
+        const checkSession = () => {
+            if (version !== this.sessionVersions[authScope] || this.logouts.has(authScope)) {
+                throw new ApiException('Phiên đăng nhập đã thay đổi.', 409);
             }
-            catch {
-                data = null;
+        };
+        const expired = () => {
+            const message = 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.';
+            if (!skipAuthRedirect) this.notifyAuthError(401, authScope, message);
+            throw new ApiException(message, 401);
+        };
+        let token = skipAuthHeaders ? null : this.getAuthToken(authScope);
+        let refreshed = false;
+
+        if (!skipAuthHeaders && (requireAuth || token)) {
+            checkSession();
+            if (!token || this.isExpired(token)) {
+                token = await this.refresh(authScope, version);
+                checkSession();
+                if (!token) expired();
+                refreshed = true;
             }
         }
-        else {
-            try {
-                data = await response.text();
+
+        let response = await send(token);
+        if (!skipAuthHeaders && response.status === 401 && token && !refreshed) {
+            checkSession();
+            const latest = this.getAuthToken(authScope);
+            token = latest && latest !== token ? latest : await this.refresh(authScope, version);
+            checkSession();
+            if (!token) expired();
+            response = await send(token);
+        }
+
+        const data = response.status === 204 ? null
+            : response.headers.get('content-type')?.includes('application/json')
+                ? await response.json().catch(() => null)
+                : await response.text().catch(() => null);
+        if (!response.ok || data?.success === false) {
+            const status = response.ok ? (Number(data.status) >= 400 ? Number(data.status) : 400) : response.status;
+            const message = data?.message || data?.error || `Lỗi gọi API (HTTP ${status})`;
+            if (!skipAuthRedirect && (status === 401 || status === 403)) {
+                checkSession();
+                this.notifyAuthError(status, authScope, message);
             }
-            catch {
-                data = null;
-            }
+            throw new ApiException(message, status, data);
         }
         return data;
     }
 
-    /**
-     * Kiểm tra riêng HTTP 401/403 từ một Response bất kỳ và ném ApiException để dừng fallback
-     */
-    async assertAuthorized(response, metaOptions = {}) {
-        if (response.status === 401 || response.status === 403) {
-            const data = await this.parseResponseData(response.clone ? response.clone() : response);
-            const authMsg = this.handleAuthErrorStatus(response.status, data, {
-                url: response.url || metaOptions.url,
-                authScope: metaOptions.authScope,
-                skipAuthRedirect: metaOptions.skipAuthRedirect,
-            });
-            const errorMessage =
-                authMsg ||
-                (data && typeof data === 'object' && (data.message || data.error)) ||
-                `Lỗi xác thực API: HTTP ${response.status}`;
-            throw new ApiException(errorMessage, response.status, data);
-        }
-        return response;
+    get(endpoint, params, options = {}) {
+        return this.request(endpoint, params, { cache: 'no-store', ...options, method: 'GET' });
     }
 
-    async get(endpoint, params, options = {}) {
-        const { headers: customHeaders, authScope, skipAuthRedirect, skipAuthHeaders, ...fetchOptions } = options;
-        const url = this.buildUrl(endpoint, params);
-        const headers = this.buildHeaders(customHeaders, authScope, Boolean(skipAuthHeaders));
-        const response = await fetch(url, {
-            cache: 'no-store',
-            ...fetchOptions,
-            method: 'GET',
-            headers,
+    sendJson(method, endpoint, body, options) {
+        const headers = new Headers(options?.headers);
+        if (body !== undefined) headers.set('Content-Type', 'application/json');
+        return this.request(endpoint, undefined, {
+            ...options, method, headers, body: body === undefined ? undefined : JSON.stringify(body),
         });
-        return this.handleResponse(response, { url, authScope, skipAuthRedirect });
     }
 
-    async post(endpoint, body, options = {}) {
-        const { headers: customHeaders, authScope, skipAuthRedirect, skipAuthHeaders, ...fetchOptions } = options;
-        const url = this.buildUrl(endpoint);
-        const headers = this.buildHeaders(customHeaders, authScope, Boolean(skipAuthHeaders), body !== undefined);
-        const response = await fetch(url, {
-            ...fetchOptions,
-            method: 'POST',
-            headers,
-            body: body !== undefined ? JSON.stringify(body) : undefined,
-        });
-        return this.handleResponse(response, { url, authScope, skipAuthRedirect });
+    post(endpoint, body, options) {
+        return this.sendJson('POST', endpoint, body, options);
     }
 
-    async upload(endpoint, formData, params, options = {}) {
-        const { headers: customHeaders, authScope, skipAuthRedirect, ...fetchOptions } = options;
-        const url = this.buildUrl(endpoint, params);
-        const headers = new Headers(customHeaders);
-        const token = this.getAuthToken(authScope);
-        if (token && !headers.has('Authorization')) {
-            headers.set('Authorization', `Bearer ${token}`);
-        }
-        if (token && !headers.has('accessToken')) {
-            headers.set('accessToken', token);
-        }
-        if (token && !headers.has('token')) {
-            headers.set('token', token);
-        }
-        // Không set 'Content-Type': 'application/json' để fetch tự tạo multipart/form-data kèm boundary
-        const response = await fetch(url, {
-            ...fetchOptions,
-            method: 'POST',
-            headers,
-            body: formData,
-        });
-        return this.handleResponse(response, { url, authScope, skipAuthRedirect });
+    put(endpoint, body, options) {
+        return this.sendJson('PUT', endpoint, body, options);
     }
 
-    async put(endpoint, body, options = {}) {
-        const { headers: customHeaders, authScope, skipAuthRedirect, skipAuthHeaders, ...fetchOptions } = options;
-        const url = this.buildUrl(endpoint);
-        const headers = this.buildHeaders(customHeaders, authScope, Boolean(skipAuthHeaders), body !== undefined);
-        const response = await fetch(url, {
-            ...fetchOptions,
-            method: 'PUT',
-            headers,
-            body: body !== undefined ? JSON.stringify(body) : undefined,
-        });
-        return this.handleResponse(response, { url, authScope, skipAuthRedirect });
+    patch(endpoint, body, options) {
+        return this.sendJson('PATCH', endpoint, body, options);
     }
 
-    async delete(endpoint, options = {}) {
-        const { headers: customHeaders, authScope, skipAuthRedirect, skipAuthHeaders, ...fetchOptions } = options;
-        const url = this.buildUrl(endpoint);
-        const headers = this.buildHeaders(customHeaders, authScope, Boolean(skipAuthHeaders), false);
-        const response = await fetch(url, {
-            ...fetchOptions,
-            method: 'DELETE',
-            headers,
-        });
-        return this.handleResponse(response, { url, authScope, skipAuthRedirect });
+    upload(endpoint, formData, params, options = {}) {
+        return this.request(endpoint, params, { requireAuth: true, ...options, method: 'POST', body: formData });
     }
 
-    async handleResponse(response, metaOptions = {}) {
-        const data = await this.parseResponseData(response);
-        if (!response.ok) {
-            const authMsg = this.handleAuthErrorStatus(response.status, data, {
-                url: response.url || metaOptions.url,
-                authScope: metaOptions.authScope,
-                skipAuthRedirect: metaOptions.skipAuthRedirect,
-            });
-            const errorMessage =
-                authMsg ||
-                (data && typeof data === 'object' && (data.message || data.error)) ||
-                `Lỗi gọi API: HTTP ${response.status} (${response.statusText})`;
-            throw new ApiException(errorMessage, response.status, data);
-        }
-        return data;
+    delete(endpoint, options = {}) {
+        return this.request(endpoint, undefined, { ...options, method: 'DELETE' });
     }
 }
-// Singleton API client dùng chung
+
 export const apiClient = new ApiClient();

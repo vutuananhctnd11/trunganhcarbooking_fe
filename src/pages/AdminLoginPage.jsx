@@ -25,12 +25,8 @@ export default function AdminLoginPage() {
         setErrorMessage('');
         setIsLoading(true);
         try {
-            const res = await adminService.loginAdmin(phone.trim(), password);
-            if (res.success) {
-                navigate(redirectPath, { replace: true });
-            } else {
-                setErrorMessage(res.message || 'Thông tin đăng nhập Quản trị viên không chính xác.');
-            }
+            await adminService.loginAdmin(phone.trim(), password);
+            navigate(redirectPath, { replace: true });
         } catch (err) {
             setErrorMessage(err?.message || 'Lỗi kết nối máy chủ.');
         } finally {
